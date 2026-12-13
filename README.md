@@ -378,7 +378,7 @@ The app itself has no AI features. Development was done with **Claude Code** (An
 
 ### How much was AI-generated
 
-Every commit from the first line of code (November 22) onward carries a `Co-Authored-By: Claude Opus 5.5` trailer, and every PR description ends with "Generated with Claude Code". The only commits without it are the repo setup and README links from November 14 and a two-line `.gitignore` change. So rather than marking a few sections, **every source file starts with a comment saying the whole file was written by Claude Code**, listing the tickets and PRs that wrote it (taken from that file's git history). To check the history yourself:
+Every commit from the first line of code (November 22) onward carries a `Co-Authored-By: Claude Opus 5.5` trailer, and every PR description ends with "Generated with Claude Code". The only commits without it are the repo setup and README links from November 14, a two-line `.gitignore` change, and a merge of `main` into PR #16's branch that changed no code of its own. So rather than marking a few sections, **every source file starts with a comment saying the whole file was written by Claude Code**, listing the tickets and PRs that wrote it (taken from that file's git history). To check the history yourself:
 
 ```
 git log --format='%h %s  [%(trailers:key=Co-Authored-By,valueonly,separator=; )]'
@@ -419,7 +419,7 @@ Both agents post from the owner's GitHub account (GitHub doesn't let an author a
 - **Decisions stayed with the owner.** Questions the agents couldn't settle (a Swiss team left alone, whether Buchholz should affect pairing, turning on branch protection and automatic deploys) went to the owner.
 - **Its records had mistakes.** One commit message (8f62a41, PR #9) says `neon.ts` imports a package it doesn't.
 - **Its tests missed a real deploy failure.** The deploy script's tests use a fake `gcloud`, which didn't model gcloud waiting for the whole service to be ready after a traffic change. The state the TE-64 failure tests left behind then stopped the next real deploy (PR #14), and it took a rerun and PR #16 to fix.
-- **The newest UI hasn't been seen by anyone yet.** PRs #15, #17 and #18 changed every page, but no one has looked at them in a browser, at phone width or with a phone scanning the QR code; each PR lists what to check. Live updates haven't been checked on Cloud Run (TE-47).
+- **No browser check of the newest UI is on record.** PRs #15, #17 and #18 changed every page, but the record shows no check in a browser, at phone width or with a phone scanning the QR code; each PR lists what to check. Live updates haven't been checked on Cloud Run (TE-47).
 - **Some review suggestions were merged unapplied.** On PR #18: a stale organizer tab can make a private tournament public again when it saves, and the "Link copied" message may not be announced to screen readers. On PR #15: hovering the focused skip link makes its text hard to read. These were optional suggestions and are not fixed yet.
 - **Same model on both sides.** The implementer and reviewer can share blind spots.
 
