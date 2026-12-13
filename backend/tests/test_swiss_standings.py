@@ -1,3 +1,7 @@
+# AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+# in TE-8 (PR #11). Every commit to it is co-authored by Claude. See "AI
+# Assistance" in README.md.
+
 """Swiss standings and the Buchholz tiebreaker (TE-8: TE-34, TE-35).
 
 Pure-function tests of app/swiss.py; no database. ``test_swiss_api.py``

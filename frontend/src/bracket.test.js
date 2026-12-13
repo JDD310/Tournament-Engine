@@ -1,3 +1,7 @@
+// AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+// in TE-9 (PR #6). Every commit to it is co-authored by Claude. See "AI
+// Assistance" in README.md.
+
 import { describe, expect, it } from 'vitest'
 import { canReport } from './bracket.js'
 import { SIX_TEAM_BRACKET, withResults } from './test/brackets.js'

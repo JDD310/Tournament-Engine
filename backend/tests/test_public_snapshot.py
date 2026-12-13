@@ -1,3 +1,7 @@
+# AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+# in TE-10 (PR #7). Every commit to it is co-authored by Claude. See "AI
+# Assistance" in README.md.
+
 """The public view reads one snapshot (``use_snapshot`` in routers/public.py).
 
 The ``postgres`` tests check, on a real Postgres database, that the view runs

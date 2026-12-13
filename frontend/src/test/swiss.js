@@ -1,3 +1,7 @@
+// AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+// in TE-7 (PR #10), TE-8 (PR #11). Every commit to it is co-authored by
+// Claude. See "AI Assistance" in README.md.
+
 // A 5-team Swiss stage as the API returns it, 3 wins to advance and 3 losses
 // to eliminate. Round 1: Alpha v Charlie, Bravo v Delta, Echo has the bye.
 const team = (id, name, seed) => ({ id, name, seed })

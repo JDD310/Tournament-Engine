@@ -1,3 +1,7 @@
+// AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+// in TE-6 (PR #5), TE-9 (PR #6). Every commit to it is co-authored by Claude.
+// See "AI Assistance" in README.md.
+
 // A 6-team bracket as the API returns it: seeds 1 and 2 have byes and are
 // already in the semifinals.
 const team = (id, name, seed) => ({ id, name, seed })

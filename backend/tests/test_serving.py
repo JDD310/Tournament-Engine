@@ -1,3 +1,7 @@
+# AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+# in TE-14 (PR #8). Every commit to it is co-authored by Claude. See "AI
+# Assistance" in README.md.
+
 """Serving the built frontend next to the API (app/spa.py) and response headers."""
 
 import os

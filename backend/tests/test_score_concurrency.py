@@ -1,3 +1,7 @@
+# AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+# in TE-9 (PR #6). Every commit to it is co-authored by Claude. See "AI
+# Assistance" in README.md.
+
 """Score reports and corrections are serialized by the tournament lock (TE-9).
 
 ``report_score`` takes ``lock_tournament`` before it reads any match and holds

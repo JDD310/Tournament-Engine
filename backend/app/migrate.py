@@ -1,3 +1,7 @@
+# AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+# in TE-69 (PR #2), TE-16 (PR #13). Every commit to it is co-authored by
+# Claude. See "AI Assistance" in README.md.
+
 """Run database migrations.
 
 Deploys should run ``python -m app.migrate`` (from ``backend/``) before

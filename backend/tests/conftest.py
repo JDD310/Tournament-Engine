@@ -1,3 +1,7 @@
+# AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+# in TE-4 (PR #1), TE-69 (PR #2), TE-15 (PR #12), TE-16 (PR #13). Every commit
+# to it is co-authored by Claude. See "AI Assistance" in README.md.
+
 """Shared fixtures, and the guards that keep the tests off real databases.
 
 Tests run against in-memory SQLite by default so they need no setup. Set

@@ -1,3 +1,7 @@
+# AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+# in TE-16 (PR #13). Every commit to it is co-authored by Claude. See "AI
+# Assistance" in README.md.
+
 """The health endpoints: /api/health (process up) and /api/health/ready
 (database reachable and migrated), which the deploy checks before a new
 revision gets traffic."""

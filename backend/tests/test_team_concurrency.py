@@ -1,3 +1,7 @@
+# AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+# in TE-5 (PR #4). Every commit to it is co-authored by Claude. See "AI
+# Assistance" in README.md.
+
 """Concurrent team changes are serialized by a row lock on the tournament.
 
 Every team change starts with ``lock_tournament`` (``SELECT ... FOR UPDATE``).

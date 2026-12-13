@@ -1,3 +1,7 @@
+# AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+# in TE-5 (PR #4), TE-7 (PR #10). Every commit to it is co-authored by Claude.
+# See "AI Assistance" in README.md.
+
 """Team rules shared by the API and, later, bracket generation (TE-6)."""
 
 from collections.abc import Sequence
