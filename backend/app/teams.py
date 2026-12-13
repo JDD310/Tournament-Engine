@@ -40,15 +40,15 @@ def renumber_seeds(ordered: Sequence[Team]) -> None:
             seed += 1
 
 
-def bracket_readiness_error(team_count: int) -> str | None:
-    """Why a bracket can't be generated yet, or None if it can.
+def bracket_readiness_error(team_count: int, *, swiss: bool = False) -> str | None:
+    """Why a bracket (or, with ``swiss``, a Swiss stage) can't start yet, or
+    None if it can.
 
-    Bracket generation (TE-6) should call this and refuse if it returns a
-    message, then set ``Tournament.bracket_generated`` to lock the teams.
+    Bracket generation (TE-6) and Swiss round 1 (TE-7) call this and refuse if
+    it returns a message, then set ``Tournament.bracket_generated`` to lock the
+    teams.
     """
     if team_count < MIN_BRACKET_TEAMS:
-        return (
-            f"A tournament needs at least {MIN_BRACKET_TEAMS} teams "
-            "before a bracket can be generated."
-        )
+        what = "the Swiss stage can start" if swiss else "a bracket can be generated"
+        return f"A tournament needs at least {MIN_BRACKET_TEAMS} teams before {what}."
     return None

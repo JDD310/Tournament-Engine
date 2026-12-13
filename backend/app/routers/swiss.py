@@ -91,7 +91,7 @@ class SwissState:
     def blocked_reason(self) -> str | None:
         """Why the next round can't be generated now, or None if it can."""
         if not self.started:
-            return bracket_readiness_error(len(self.teams))
+            return bracket_readiness_error(len(self.teams), swiss=True)
         if self.complete:
             return STAGE_COMPLETE
         unreported = self.unreported()

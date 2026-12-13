@@ -209,13 +209,13 @@ def test_view_before_round_one(client, tournament, admin):
 
 def test_round_one_needs_two_teams(client, tournament, admin):
     add_teams(client, tournament, admin, ["A"])
-    view = swiss(client, tournament)
-    assert "at least 2 teams" in view["next_round_blocked_reason"]
+    message = "A tournament needs at least 2 teams before the Swiss stage can start."
+    assert swiss(client, tournament)["next_round_blocked_reason"] == message
 
     response = generate(client, tournament, admin)
 
     assert response.status_code == 409
-    assert "at least 2 teams" in response.json()["detail"]
+    assert response.json()["detail"] == message
     assert swiss(client, tournament)["started"] is False
 
 

@@ -48,7 +48,7 @@ describe('ManageSwiss', () => {
     mockEveryFetch(
       jsonResponse(200, SWISS_NOT_STARTED),
       jsonResponse(409, {
-        detail: 'A tournament needs at least 2 teams before a bracket can be generated.',
+        detail: 'A tournament needs at least 2 teams before the Swiss stage can start.',
       }),
       jsonResponse(200, SWISS_NOT_STARTED),
     )

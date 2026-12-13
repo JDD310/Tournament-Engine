@@ -353,6 +353,22 @@ describe('TeamManager', () => {
     expect(await screen.findByText('A tournament can have at most 256 teams.')).toBeInTheDocument()
   })
 
+  it('talks about the Swiss stage for a Swiss tournament', async () => {
+    mockEveryFetch(teamList([CHARLIE]), teamList([ALPHA, BRAVO], true))
+    const { unmount } = render(
+      <TeamManager tournamentId="abc123" adminToken="secret-token" format="swiss" />,
+    )
+    expect(
+      await screen.findByText('Add at least 2 teams before the Swiss stage can start.'),
+    ).toBeInTheDocument()
+    unmount()
+
+    render(<TeamManager tournamentId="abc123" adminToken="secret-token" format="swiss" />)
+    expect(
+      await screen.findByText('The Swiss stage has started, so the team list is locked.'),
+    ).toBeInTheDocument()
+  })
+
   it('hides every control once the list is locked', async () => {
     mockEveryFetch(teamList([ALPHA, BRAVO, CHARLIE], true))
     renderManager()

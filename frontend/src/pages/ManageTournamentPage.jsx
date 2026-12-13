@@ -143,7 +143,12 @@ export default function ManageTournamentPage() {
         </button>
       </form>
 
-      <TeamManager tournamentId={id} adminToken={token} reloadKey={teamsVersion} />
+      <TeamManager
+        tournamentId={id}
+        adminToken={token}
+        reloadKey={teamsVersion}
+        format={tournament.format}
+      />
 
       {tournament.format === 'swiss' ? (
         <ManageSwiss
