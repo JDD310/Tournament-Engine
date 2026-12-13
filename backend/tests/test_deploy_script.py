@@ -65,6 +65,19 @@ def resolved_traffic():
     return out
 
 
+def saved_then_waited():
+    # Real gcloud makes the change, then waits on Cloud Run's operation, which
+    # needs run.operations.get on the project. deny_operations fails that wait.
+    save()
+    if state.get("deny_operations"):
+        sys.exit(
+            "ERROR: (gcloud.run.%s) PERMISSION_DENIED: Permission "
+            "'run.operations.get' denied on resource "
+            "'projects/proj/locations/us-east4/operations/op-1'" % positional[1]
+        )
+    sys.exit(0)
+
+
 def remove_tags(tags):
     kept = []
     for entry in svc["traffic"]:
@@ -132,8 +145,7 @@ if positional[:2] == ["run", "deploy"]:
     if "tag" in flags:
         remove_tags([flags["tag"]])
         svc["traffic"].append({"revisionName": name, "tag": flags["tag"]})
-    save()
-    sys.exit(0)
+    saved_then_waited()
 
 if positional[:3] == ["run", "services", "update-traffic"]:
     if "remove-tags" in flags:
@@ -146,8 +158,7 @@ if positional[:3] == ["run", "services", "update-traffic"]:
         svc["traffic"] = [
             {"revisionName": rev, "percent": int(pct)} for rev, pct in split
         ] + tags
-    save()
-    sys.exit(0)
+    saved_then_waited()
 
 sys.exit("fake gcloud: unexpected command %r" % args)
 """
@@ -493,3 +504,31 @@ def test_writes_the_url_for_github_actions(deploy, tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert output.read_text() == f"url={SERVICE_URL}\n"
+
+
+def test_a_deploy_gcloud_cannot_wait_for_moves_no_traffic(deploy):
+    # Real gcloud makes the change, then waits on the operation; without
+    # run.operations.get on the project that wait fails.
+    result, state, commands = deploy(live_service(deny_operations=True), "--run")
+
+    assert result.returncode == 1
+    assert "run.operations.get" in result.stderr
+    assert "DEPLOY FAILED: the new revision didn't start, or gcloud couldn't wait" in (
+        result.stderr
+    )
+    assert "tournament-engine-00001=100 still serving" in result.stderr
+    assert health_urls(commands) == []
+    assert serving(state) == {"tournament-engine-00001": 100}
+
+
+def test_a_leftover_tag_that_cannot_be_removed_stops_the_deploy(deploy):
+    _, state, _ = deploy(live_service(unhealthy=["tournament-engine-00002"]), "--run")
+    state.update(unhealthy=[], deny_operations=True)
+
+    result, state, commands = deploy(state, "--run")
+
+    assert result.returncode == 1
+    assert "DEPLOY FAILED: couldn't remove the candidate tag" in result.stderr
+    assert "tournament-engine-00001=100 still serving" in result.stderr
+    assert gcloud_steps(commands)[-1] == "run services update-traffic --remove-tags"
+    assert serving(state) == {"tournament-engine-00001": 100}

@@ -219,11 +219,15 @@ fi
 
 # A candidate left over from a failed deploy still holds the tag.
 if [ "$stale_tag" != 0 ]; then
-    run gcloud run services update-traffic "$SERVICE" "${WHERE[@]}" --remove-tags="$CANDIDATE_TAG"
+    run gcloud run services update-traffic "$SERVICE" "${WHERE[@]}" --remove-tags="$CANDIDATE_TAG" ||
+        fail "couldn't remove the $CANDIDATE_TAG tag left by an earlier deploy (see gcloud's error above). The migrations have run; no traffic was moved: ${previous:-the previous revisions} still serving."
 fi
 
+# gcloud makes the change, then waits for Cloud Run's operation to finish,
+# which needs run.operations.get on the project (docs/deploy.md). So a
+# failure here can also mean the revision exists but gcloud couldn't wait.
 run gcloud run deploy "$SERVICE" "${DEPLOY_FLAGS[@]}" --no-traffic --tag="$CANDIDATE_TAG" ||
-    fail "the new revision didn't start. No traffic was moved: ${previous:-the previous revisions} still serving."
+    fail "the new revision didn't start, or gcloud couldn't wait for it (see gcloud's error above). No traffic was moved: ${previous:-the previous revisions} still serving."
 
 if [ "$EXECUTE" = 1 ]; then
     after=$(describe_service)

@@ -269,9 +269,12 @@ gcloud run revisions list --service="$SERVICE" --region="$REGION"
 gcloud run services update-traffic "$SERVICE" --region="$REGION" --to-revisions=REVISION_NAME=100
 ```
 
-Migrations aren't rolled back automatically. Only roll back the app across a migration if the older code still works with the newer schema.
+Migrations aren't rolled back automatically. Only roll back the app across a migration if the older code still works with the newer schema. After such a rollback `/api/health/ready` returns 503 ("does not match this version of the app"), which is expected: the older code doesn't know the newer migration.
 
-**Don't `git revert` a migration that has been deployed.** The database stays at that revision, but the reverted code has no file for it, so every later migration job fails with `Can't locate revision identified by '0006'` (for example) and no deploy gets through. It fails safe, since nothing is deployed, but it blocks deploys until fixed. Revert the code and keep the migration file, or undo the schema change with a new migration. After such a rollback `/api/health/ready` returns 503 ("does not match this version of the app"), which is expected: the older code doesn't know the newer migration.
+**Don't `git revert` a migration that has been deployed.** The database stays at that revision, but the reverted code has no file for it, so every later migration job fails with `Can't locate revision identified by '0006'` (for example) and no deploy gets through. It fails safe, since nothing is deployed, but it blocks deploys until fixed. Instead, either:
+
+- revert the behaviour but keep the migration file **and the model changes that go with it** (in `app/models.py`). CI's `test_migrations_match_models` compares the migrated database with the models, so dropping the model columns while the migration still adds them fails the tests. With the migration kept, `/api/health/ready` stays 200; or
+- undo the schema change with a new migration, together with the model change.
 
 Pinning traffic to a revision like this means a plain `gcloud run deploy` won't send traffic to its new revision any more. The deploy script moves traffic back to "latest" itself; by hand, run `gcloud run services update-traffic "$SERVICE" --region="$REGION" --to-latest`.
 
@@ -378,7 +381,8 @@ gcloud iam workload-identity-pools providers create-oidc "$PROVIDER" \
 2. let tokens that passed the condition above act as it;
 3. let it push images to this one repository;
 4. let it deploy and move traffic on the service, and update and run the migration job (granted on those two resources, not the project);
-5. let it start revisions and job runs as the runtime account, and only that one.
+5. create a custom project role with the one permission `run.operations.get`, and give it to the deployer, so gcloud can wait for its changes to finish (see below for why this one has to be on the project);
+6. let it start revisions and job runs as the runtime account, and only that one.
 
 ```sh
 gcloud iam service-accounts create "$DEPLOY_SA_NAME" \
@@ -400,17 +404,40 @@ gcloud run jobs add-iam-policy-binding "$JOB" \
   --project="$PROJECT_ID" --region="$REGION" \
   --member="serviceAccount:$DEPLOY_SA" --role=roles/run.developer
 
+gcloud iam roles create runOperationViewer --project="$PROJECT_ID" \
+  --title="Cloud Run operation viewer" --permissions=run.operations.get
+
+gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+  --member="serviceAccount:$DEPLOY_SA" \
+  --role="projects/$PROJECT_ID/roles/runOperationViewer" --condition=None
+
 gcloud iam service-accounts add-iam-policy-binding "$SA" --project="$PROJECT_ID" \
   --member="serviceAccount:$DEPLOY_SA" --role=roles/iam.serviceAccountUser
 ```
 
-These are the grants Google's Cloud Run docs list for this work: Cloud Run Developer on the service to deploy it ([Deploying](https://cloud.google.com/run/docs/deploying), [Rollbacks and traffic migration](https://cloud.google.com/run/docs/rollouts-rollbacks-traffic-migration)), Cloud Run Developer on the job to update it and manage its executions ([Create jobs](https://cloud.google.com/run/docs/create-jobs), [Manage job executions](https://cloud.google.com/run/docs/managing/job-executions); running it needs Cloud Run Invoker on the job, which Developer includes), and Service Account User on the identity they run as. Nothing is granted on the project. Because the grants are on the service and the job, delete and recreate either one and you have to grant again; the deploy then fails with a permission error until you do.
+These are the grants Google's Cloud Run docs list for this work: Cloud Run Developer on the service to deploy it ([Deploying](https://cloud.google.com/run/docs/deploying), [Rollbacks and traffic migration](https://cloud.google.com/run/docs/rollouts-rollbacks-traffic-migration)), Cloud Run Developer on the job to update it and manage its executions ([Create jobs](https://cloud.google.com/run/docs/create-jobs), [Manage job executions](https://cloud.google.com/run/docs/managing/job-executions); running it needs Cloud Run Invoker on the job, which Developer includes), and Service Account User on the identity they run as. Because the grants are on the service and the job, delete and recreate either one and you have to grant again; the deploy then fails with a permission error until you do.
+
+Those pages leave out one permission. After `gcloud run deploy` or `gcloud run services update-traffic` changes the service, gcloud waits for Cloud Run's long-running operation (`projects/PROJECT/locations/REGION/operations/ID`) to finish, and reading it needs `run.operations.get`. Operations belong to the project, not to a service or job, so it can't be granted on them: `gcloud iam list-testable-permissions` on the service and the job lists no `run.operations.*` permission. Without it the deploy fails after the change is made, with `Permission 'run.operations.get' denied`. The custom role `runOperationViewer` grants only that permission, on the project. (`roles/run.viewer` on the project would also work, but it can read every Cloud Run service and job.) It is the deployer's only project-level grant.
 
 | Role | On | What it allows |
 |---|---|---|
 | `roles/artifactregistry.writer` | The `$REPO` repository | Push images and move their tags. It can't delete images or change the repository. |
 | `roles/run.developer` | The service `$SERVICE` and the job `$JOB` | Deploy revisions, move traffic, update and run the job. Also, unavoidably with this role: delete the service, the job or revisions, run the job with any command and environment (`run.jobs.runWithOverrides`), and open root shells into running instances (`run.*.sshRoot`). It can't change who may call the service (no `setIamPolicy`), so it can't make the app private or public, and it has no access to other Cloud Run services or jobs. |
+| `projects/$PROJECT_ID/roles/runOperationViewer` (custom, only `run.operations.get`) | The project | Read a Cloud Run operation by its name, which is how gcloud waits for a change. An operation's result includes the service or job it changed, so the deployer could read another Cloud Run resource's configuration if it knew a recent operation's ID. It can't list operations, and it can't change anything. |
 | `roles/iam.serviceAccountUser` | The runtime account `$SA` only | Cloud Run requires it to run a revision or job as `$SA`. The deployer can't act as any other account. |
+
+What each call in a deploy needs, and where that comes from. This was checked against the gcloud source (SDK 595.0.0), `gcloud iam roles describe` and `gcloud iam list-testable-permissions` on the live service, job and project. It hasn't been tried with the real deployer yet, so the first real deploy (TE-64) is what proves it. In particular, Google's API reference doesn't say which permission waiting on an operation checks; `run.operations.get` is the only permission for reading operations, and it's the one named in reports of this failure.
+
+| Call | Permission | Granted by |
+|---|---|---|
+| `google-github-actions/auth` | `iam.serviceAccounts.getAccessToken` on `$DEPLOY_SA` | `roles/iam.workloadIdentityUser` for the provider's tokens |
+| `docker push` | Upload to the repository | `roles/artifactregistry.writer` on `$REPO` |
+| `gcloud run services describe` | `run.services.get` | Developer on the service |
+| `gcloud run jobs deploy` | `run.jobs.get`, `run.jobs.update`, and `iam.serviceAccounts.actAs` on `$SA` | Developer on the job, Service Account User on `$SA` |
+| `gcloud run jobs execute --wait` | `run.jobs.run`, then `run.executions.get` while it waits | Developer on the job (executions inherit the job's policy) |
+| `gcloud run deploy`, `gcloud run services update-traffic` | `run.services.get`, `run.services.update`, `iam.serviceAccounts.actAs` on `$SA`, then `run.operations.get` while it waits | Developer on the service, Service Account User on `$SA`, `runOperationViewer` on the project |
+| gcloud's check that the Cloud Run API is enabled, before `run deploy` and `run jobs deploy` | `serviceusage.services.get` on the project | Not granted: gcloud skips the check when it gets a permission error |
+| gcloud's "is the service public" line after `run deploy` | `run.services.getIamPolicy` | Developer on the service (gcloud also skips it on a permission error) |
 
 **What that adds up to: the deployer can read the database URLs and change the production database.** It has no Secret Manager role, but it can run any image (or the migration job with any command) as the runtime account, with the secrets attached, and that account can read them. This is hard to avoid for anything that deploys and migrates. So treat the deploy job as having full access to the production database: anyone who can change what runs in main's deploy job (a merged PR, or a compromised action the job uses) can reach it. What limits that is branch protection on main, the environment's main-only rule, the provider's condition, and the pinned action versions.
 
@@ -454,9 +481,15 @@ gcloud run jobs delete "$JOB" --region="$REGION"
 gcloud artifacts repositories delete "$REPO" --location="$REGION"
 gcloud secrets delete database-url
 gcloud secrets delete database-url-direct
+gcloud projects remove-iam-policy-binding "$PROJECT_ID" \
+  --member="serviceAccount:$DEPLOY_SA" \
+  --role="projects/$PROJECT_ID/roles/runOperationViewer" --condition=None
+gcloud iam roles delete runOperationViewer --project="$PROJECT_ID"
 gcloud iam service-accounts delete "$DEPLOY_SA"
 gcloud iam workload-identity-pools delete "$POOL" --location=global
 gh variable delete DEPLOY_ENABLED --repo "$GITHUB_REPO"
 ```
+
+A deleted custom role's ID can't be used again for some weeks (Google's docs say up to 44 days). To set the deployer up again within 7 days of deleting it, run `gcloud iam roles undelete runOperationViewer --project="$PROJECT_ID"` instead of `gcloud iam roles create`.
 
 Or delete the whole project: `gcloud projects delete "$PROJECT_ID"`.
