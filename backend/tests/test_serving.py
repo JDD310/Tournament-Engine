@@ -1,6 +1,6 @@
 # AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-# in TE-14 (PR #8). Every commit to it is co-authored by Claude. See "AI
-# Assistance" in README.md.
+# in TE-14 (PR #8), TE-12. Every commit to it is co-authored by Claude. See
+# "AI Assistance" in README.md.
 
 """Serving the built frontend next to the API (app/spa.py) and response headers."""
 
@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.main import ReferrerPolicyMiddleware, app
-from app.routers import tournaments
+from app.routers import matches, tournaments
 from app.spa import ASSET_CACHE_CONTROL, install_spa
 
 INDEX_HTML = "<!doctype html><title>Tournament Engine</title>"
@@ -35,6 +35,7 @@ def spa_client(dist, client):
     # The `client` fixture wires the test database into the shared routers.
     spa_app = FastAPI()
     spa_app.include_router(tournaments.router)
+    spa_app.include_router(matches.router)
     spa_app.add_middleware(ReferrerPolicyMiddleware)
     install_spa(spa_app, dist)
     spa_app.dependency_overrides = app.dependency_overrides
@@ -96,7 +97,8 @@ def test_api_404_from_a_route_is_still_json(spa_client):
 
 
 def test_wrong_method_on_api_path_keeps_405(spa_client):
-    response = spa_client.get("/api/tournaments")
+    # Score reporting is PUT only, so a GET must not fall back to the app.
+    response = spa_client.get("/api/tournaments/abc/matches/1/score")
 
     assert response.status_code == 405
 

@@ -1,6 +1,6 @@
 # AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-# in TE-69 (PR #2), TE-5 (PR #4), TE-6 (PR #5), TE-9 (PR #6), TE-7 (PR #10).
-# Every commit to it is co-authored by Claude. See "AI Assistance" in
+# in TE-69 (PR #2), TE-5 (PR #4), TE-6 (PR #5), TE-9 (PR #6), TE-7 (PR #10),
+# TE-12. Every commit to it is co-authored by Claude. See "AI Assistance" in
 # README.md.
 
 import io
@@ -155,6 +155,48 @@ def test_swiss_tournament_survives_a_downgrade_and_upgrade(engine):
     assert rows == {"swiss1": (3, 3), "single1": (None, None)}
 
 
+def test_downgrade_from_visibility_keeps_swiss_thresholds(engine):
+    with engine.begin() as connection:
+        migrate.downgrade(connection, "0005")
+        columns = {c["name"] for c in inspect(connection).get_columns("tournaments")}
+        assert "visibility" not in columns
+        assert {"wins_to_advance", "losses_to_eliminate"} <= columns
+        migrate.upgrade(connection)
+        columns = {c["name"] for c in inspect(connection).get_columns("tournaments")}
+        assert "visibility" in columns
+
+
+def test_existing_tournaments_become_private(engine):
+    """Tournaments created before 0006 were never chosen to be listed."""
+    tournaments = sa.table(
+        "tournaments",
+        sa.column("id", sa.String),
+        sa.column("name", sa.String),
+        sa.column("game", sa.String),
+        sa.column("format", sa.String),
+        sa.column("admin_token_hash", sa.String),
+        sa.column("created_at", sa.DateTime(timezone=True)),
+        sa.column("visibility", sa.String),
+    )
+    with engine.begin() as connection:
+        migrate.downgrade(connection, "0005")
+        connection.execute(
+            tournaments.insert().values(
+                id="old1",
+                name="Cup",
+                game="CS2",
+                format="single_elimination",
+                admin_token_hash="x" * 64,
+                created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+            )
+        )
+        migrate.upgrade(connection)
+        visibility = connection.execute(
+            sa.select(tournaments.c.visibility).where(tournaments.c.id == "old1")
+        ).scalar_one()
+    assert visibility == "private"
+
+
 def test_offline_sql_for_postgres(monkeypatch):
     """Render the Postgres DDL without needing a database."""
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:pw@localhost/te")
@@ -189,6 +231,10 @@ def test_offline_sql_for_postgres(monkeypatch):
     )
     assert "ALTER TABLE tournaments ADD COLUMN wins_to_advance INTEGER" in sql
     assert "ALTER TABLE tournaments ADD COLUMN losses_to_eliminate INTEGER" in sql
+    assert (
+        "ALTER TABLE tournaments ADD COLUMN visibility VARCHAR(16) "
+        "DEFAULT 'private' NOT NULL" in sql
+    )
 
 
 def test_app_startup_does_not_create_tables(monkeypatch):

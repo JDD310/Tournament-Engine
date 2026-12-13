@@ -1,6 +1,6 @@
 # AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-# in TE-4 (PR #1), TE-5 (PR #4), TE-6 (PR #5), TE-9 (PR #6), TE-7 (PR #10).
-# Every commit to it is co-authored by Claude. See "AI Assistance" in
+# in TE-4 (PR #1), TE-5 (PR #4), TE-6 (PR #5), TE-9 (PR #6), TE-7 (PR #10),
+# TE-12. Every commit to it is co-authored by Claude. See "AI Assistance" in
 # README.md.
 
 import secrets
@@ -56,6 +56,11 @@ class Tournament(Base):
     # wins has Advanced, and one that reaches this many losses is Eliminated.
     wins_to_advance: Mapped[int | None] = mapped_column(Integer, nullable=True)
     losses_to_eliminate: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # "public" (listed on the home page) or "private" (TE-12). Either one can
+    # be opened by anyone with the link; private only keeps it off the list.
+    visibility: Mapped[str] = mapped_column(
+        String(16), default="private", server_default="private"
+    )
 
 
 class Team(Base):
