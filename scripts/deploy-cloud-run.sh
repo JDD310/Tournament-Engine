@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-# in TE-14 (PR #8), TE-16 (PR #13). Every commit to it is co-authored by
-# Claude. See "AI Assistance" in README.md.
+# in TE-14 (PR #8), TE-16 (PR #13), TE-64. Every commit to it is co-authored
+# by Claude. See "AI Assistance" in README.md.
 
 # Build, push, migrate and deploy Tournament Engine to Cloud Run.
 #
@@ -123,6 +123,19 @@ describe_service() {
     gcloud run services describe "$SERVICE" "${WHERE[@]}" --format=json
 }
 
+# Which revisions get traffic in a describe_service JSON, as REVISION=PERCENT,...
+serving_split() {
+    jq -r '[.status.traffic[]? | select((.percent // 0) > 0)]
+        | group_by(.revisionName)
+        | map("\(.[0].revisionName)=\(map(.percent) | add)")
+        | join(",")'
+}
+
+# How many traffic entries in a describe_service JSON hold the candidate tag.
+tag_count() {
+    jq -r --arg tag "$CANDIDATE_TAG" '[.spec.traffic[]? | select(.tag == $tag)] | length'
+}
+
 # Retries, because the first request may wait for a cold start and for Neon
 # to wake up. --fail-with-body prints the 503's reason.
 check_ready() {
@@ -208,12 +221,8 @@ fi
 if [ "$EXECUTE" = 1 ]; then
     before=$(describe_service)
     service_url=$(jq -r '.status.url' <<<"$before")
-    previous=$(jq -r '[.status.traffic[]? | select((.percent // 0) > 0)]
-        | group_by(.revisionName)
-        | map("\(.[0].revisionName)=\(map(.percent) | add)")
-        | join(",")' <<<"$before")
-    stale_tag=$(jq -r --arg tag "$CANDIDATE_TAG" \
-        '[.spec.traffic[]? | select(.tag == $tag)] | length' <<<"$before")
+    previous=$(serving_split <<<"$before")
+    stale_tag=$(tag_count <<<"$before")
     echo "Serving now: ${previous:-nothing}"
 else
     service_url="<service URL>"
@@ -222,9 +231,19 @@ else
 fi
 
 # A candidate left over from a failed deploy still holds the tag.
+# gcloud makes the change, then waits for the whole service to be Ready. If
+# the service's latest revision is one that never started (an earlier failed
+# deploy), that wait fails although the tag is gone: the deploy below replaces
+# that revision, so carry on, but only if the tag really is gone and the same
+# revisions still serve.
 if [ "$stale_tag" != 0 ]; then
-    run gcloud run services update-traffic "$SERVICE" "${WHERE[@]}" --remove-tags="$CANDIDATE_TAG" ||
-        fail "couldn't remove the $CANDIDATE_TAG tag left by an earlier deploy (see gcloud's error above). The migrations have run; no traffic was moved: ${previous:-the previous revisions} still serving."
+    if ! run gcloud run services update-traffic "$SERVICE" "${WHERE[@]}" --remove-tags="$CANDIDATE_TAG"; then
+        recheck=$(describe_service) &&
+            [ "$(tag_count <<<"$recheck")" = 0 ] &&
+            [ "$(serving_split <<<"$recheck")" = "$previous" ] ||
+            fail "couldn't remove the $CANDIDATE_TAG tag left by an earlier deploy (see gcloud's error above). The migrations have run; no traffic was moved: ${previous:-the previous revisions} still serving."
+        echo "The $CANDIDATE_TAG tag is gone and $previous still serves, so gcloud's error above was only its wait for the service; carrying on." >&2
+    fi
 fi
 
 # gcloud makes the change, then waits for Cloud Run's operation to finish,
