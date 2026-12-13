@@ -239,3 +239,6 @@ Thumbs.db
 
 .claude
 .neon
+
+# Credentials google-github-actions/auth writes into the checkout in CI
+gha-creds-*.json
