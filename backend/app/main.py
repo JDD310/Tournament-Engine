@@ -1,7 +1,8 @@
 # AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
 # in TE-4 (PR #1), TE-69 (PR #2), TE-5 (PR #4), TE-6 (PR #5), TE-9 (PR #6),
-# TE-10 (PR #7), TE-14 (PR #8), TE-7 (PR #10), TE-16 (PR #13), TE-11. Every
-# commit to it is co-authored by Claude. See "AI Assistance" in README.md.
+# TE-10 (PR #7), TE-14 (PR #8), TE-7 (PR #10), TE-16 (PR #13), TE-12 (PR #18),
+# TE-11 (PR #17). Every commit to it is co-authored by Claude. See "AI
+# Assistance" in README.md.
 
 import logging
 from pathlib import Path
@@ -32,6 +33,7 @@ FIELD_LABELS = {
     "wins_to_advance": "Wins to advance",
     "losses_to_eliminate": "Losses to eliminate",
     "round": "Round",
+    "visibility": "Visibility",
 }
 
 
@@ -100,6 +102,8 @@ def _friendly_message(error: dict, field: str) -> str:
         return f"{label} is required."
     if error["type"] == "enum" and field == "format":
         return "Format must be single_elimination or swiss."
+    if error["type"] == "enum" and field == "visibility":
+        return "Visibility must be public or private."
     message = error["msg"]
     # Messages raised by our own validators come through as "Value error, ...".
     return message.removeprefix("Value error, ")

@@ -314,7 +314,7 @@ After the one-time setup (steps 1 to 3 and 5), `scripts/deploy-cloud-run.sh` doe
 |---|---|
 | 1. Build and push the image | Nothing has changed. |
 | 2. Run the migration job | The upgrade runs in one transaction and rolls back. The service is untouched. |
-| 3. Deploy a new revision with `--no-traffic`, tagged `candidate` | If the revision doesn't start, no traffic moved. |
+| 3. Deploy a new revision with `--no-traffic`, tagged `candidate`. First, a `candidate` tag left by an earlier failed deploy is removed. | If the revision doesn't start, no traffic moved. If removing the old tag fails, the deploy stops unless a fresh describe shows the tag gone and the same revisions serving: gcloud also errors there when the service's latest revision never started (an earlier failed deploy), although the tag was removed, and the new revision replaces that one. |
 | 4. Check `/api/health/ready` on the candidate's own URL (`https://candidate---...`), up to 6 tries 10 s apart | No traffic moved. The revision keeps the `candidate` tag so you can look at it; the next deploy replaces the tag. Until then the rejected revision is **still publicly reachable** at its `candidate---` URL, against the production database. To take it down sooner: `gcloud run services update-traffic "$SERVICE" --region="$REGION" --remove-tags=candidate`. |
 | 5. Move all traffic to the new revision (`--to-latest`) and drop the tag | |
 | 6. Check `/api/health/ready` on the service URL | Traffic goes back to the revisions that served before step 5, with the same split. |

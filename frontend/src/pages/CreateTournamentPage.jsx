@@ -1,16 +1,17 @@
 // AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-// in TE-4 (PR #1), TE-7 (PR #10). Every commit to it is co-authored by Claude.
-// See "AI Assistance" in README.md.
+// in TE-4 (PR #1), TE-7 (PR #10), TE-12 (PR #18). Every commit to it is
+// co-authored by Claude. See "AI Assistance" in README.md.
 
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createTournament, FORMAT_LABELS } from '../api.js'
 import TextField from '../components/TextField.jsx'
+import VisibilityField from '../components/VisibilityField.jsx'
 import { DEFAULT_SWISS_THRESHOLD, validateTournament } from '../validation.js'
 
 // What the API gets: the Swiss thresholds only for a Swiss tournament.
-function toPayload({ name, game, format, wins_to_advance, losses_to_eliminate }) {
-  const payload = { name, game, format }
+function toPayload({ name, game, format, visibility, wins_to_advance, losses_to_eliminate }) {
+  const payload = { name, game, format, visibility }
   if (format === 'swiss') {
     payload.wins_to_advance = Number(String(wins_to_advance).trim())
     payload.losses_to_eliminate = Number(String(losses_to_eliminate).trim())
@@ -24,6 +25,7 @@ export default function CreateTournamentPage() {
     name: '',
     game: '',
     format: 'single_elimination',
+    visibility: 'private',
     wins_to_advance: String(DEFAULT_SWISS_THRESHOLD),
     losses_to_eliminate: String(DEFAULT_SWISS_THRESHOLD),
   })
@@ -118,6 +120,11 @@ export default function CreateTournamentPage() {
             />
           </fieldset>
         )}
+        <VisibilityField
+          value={fields.visibility}
+          onChange={setField('visibility')}
+          error={errors.visibility}
+        />
         {formError && (
           <p role="alert" className="form-error">
             {formError}
