@@ -119,7 +119,7 @@ docker stop te-test-db
 
 ### Continuous integration
 
-`.github/workflows/tests.yml` runs on every pull request and every push to main, as three jobs:
+`.github/workflows/tests.yml` runs on every pull request and every push to main, as three test jobs:
 
 | Check | What it runs |
 |---|---|
@@ -127,7 +127,9 @@ docker stop te-test-db
 | Backend (Postgres) | `pytest --require-postgres` against a throwaway Postgres 17 service container |
 | Frontend | `npm run lint`, `npm test` and `npm run build` on Node 22 |
 
-The workflow gets no secrets, so it can't reach the production database.
+The test jobs get no secrets, so they can't reach the production database.
+
+A fourth job, **Deploy to Cloud Run**, runs only for pushes to main and only after all three test jobs pass. It builds the image, runs the migrations, starts the new revision without traffic, checks `/api/health/ready` on it, and only then moves traffic; a failure at any point leaves the previous revision serving. It signs in to Google Cloud with Workload Identity Federation (no stored key) and stays skipped until the repository variable `DEPLOY_ENABLED` is `true`. Setup and details: [docs/deploy.md](docs/deploy.md#automatic-deploys-github-actions). It isn't a required check, so a failed deploy doesn't block PRs.
 
 Branch protection on main requires all three checks to pass before a PR can merge. GitHub matches required checks by job name, so renaming a job means updating this setting too. It is enabled on main. A repo admin set it up with this command, which can be rerun to restore or change it:
 
@@ -165,7 +167,7 @@ The image never contains secrets: `DATABASE_URL` comes only from the environment
 
 ### Deploying
 
-The app runs on Google Cloud Run with the database on Neon. [docs/deploy.md](docs/deploy.md) is the step-by-step runbook (project setup, Artifact Registry, Secret Manager, migrations, deploy, verification and free-tier notes), and `scripts/deploy-cloud-run.sh` automates the repeat deploys.
+The app runs on Google Cloud Run with the database on Neon. [docs/deploy.md](docs/deploy.md) is the step-by-step runbook (project setup, Artifact Registry, Secret Manager, migrations, deploy, verification and free-tier notes), and `scripts/deploy-cloud-run.sh` automates the repeat deploys. Once set up, every merge to main deploys automatically (see [Continuous integration](#continuous-integration)).
 
 ## Project Management
 

@@ -11,8 +11,9 @@ The pieces:
 | Secret Manager | Holds the Neon connection strings, so they never appear in the repo, the image, or the service config |
 | Cloud Run job `tournament-engine-migrate` | Runs `python -m app.migrate` once per deploy |
 | Cloud Run service `tournament-engine` | The public app |
+| GitHub Actions job "Deploy to Cloud Run" | Deploys every merge to main once the tests pass |
 
-`scripts/deploy-cloud-run.sh` automates the repeatable part (steps 4, 6 and 7) once the one-time setup is done. See [Deploy script](#deploy-script).
+`scripts/deploy-cloud-run.sh` automates the repeatable part (steps 4, 6 and 7) once the one-time setup is done. See [Deploy script](#deploy-script). After the [automatic deploy setup](#automatic-deploys-github-actions), GitHub Actions runs it on every merge to main.
 
 ## Before you start
 
@@ -155,7 +156,7 @@ The job uses the **direct** Neon URL: PgBouncer in transaction mode (the pooled 
 
 If the job fails, read its logs (`gcloud run jobs executions list --job=tournament-engine-migrate --region="$REGION"`, then follow the log link) and **don't** deploy the service.
 
-**Alternative without a job:** run the same image locally against the direct URL. This is fine for a one-person project; the job is better once deploys are automated (TE-16).
+**Alternative without a job:** run the same image locally against the direct URL. This is fine for a one-off; the deploy script and the automatic deploys use the job.
 
 ```sh
 read -rs DATABASE_URL && export DATABASE_URL      # the direct URL
@@ -164,6 +165,8 @@ unset DATABASE_URL
 ```
 
 ## 7. Deploy the service
+
+This is the command for the **first** deploy, which creates the service. Later deploys go through the deploy script (by hand or from GitHub Actions), which starts each new revision without traffic and only moves traffic once it passes a check (see [Deploy script](#deploy-script)).
 
 ```sh
 gcloud run deploy "$SERVICE" \
@@ -202,7 +205,14 @@ Both sides scale to zero, so the first visit after a quiet period can wake both:
 - The first request that needs the database waits for Neon to resume, typically under a few seconds. That's well inside `--timeout=60s`. `pool_pre_ping` in `app/db.py` discards connections Neon closed while suspended, so a stale pooled connection doesn't turn into an error.
 - Neon's free plan suspends compute after 5 minutes idle. Don't add a keep-alive ping to avoid it: that burns both Neon compute hours and Cloud Run free requests for little benefit.
 
-Optional: to make Cloud Run use the app's own health endpoint, add an HTTP startup probe on `/api/health`, port 8080 (Console: the service, **Edit & deploy new revision**, **Container**, **Health checks**). Keep in mind it only proves the process is up, not that the database is reachable.
+Optional: to make Cloud Run use the app's own health endpoint, add an HTTP startup probe on `/api/health`, port 8080 (Console: the service, **Edit & deploy new revision**, **Container**, **Health checks**). Keep in mind it only proves the process is up, not that the database is reachable. Don't use `/api/health/ready` as a startup probe: it queries the database, so a slow Neon wake-up could fail a container start.
+
+There are two health endpoints:
+
+| Endpoint | Checks | Used by |
+|---|---|---|
+| `/api/health` | The process is up. Never touches the database. | Docker `HEALTHCHECK`, an optional startup probe |
+| `/api/health/ready` | The database answers and its schema is at this code's newest migration. 503 with a short reason otherwise (details go to the log). | The deploy script, before and after moving traffic |
 
 ## 8. Verify
 
@@ -212,9 +222,12 @@ echo "$URL"
 
 curl -i "$URL/api/health"
 # HTTP/2 200 ... referrer-policy: same-origin ... {"status":"ok"}
+
+curl -i "$URL/api/health/ready"
+# HTTP/2 200 ... {"status":"ok"}   (503 if the database is unreachable or not migrated)
 ```
 
-`/api/health` only shows the app is running. To check the **Neon connection**, create a tournament (this writes to the database) and read it back:
+`/api/health` only shows the app is running; `/api/health/ready` also reads the database. To check that **writes** work, create a tournament and read it back:
 
 ```sh
 curl -s -X POST "$URL/api/tournaments" \
@@ -241,7 +254,11 @@ gcloud run revisions list --service="$SERVICE" --region="$REGION"
 gcloud run services update-traffic "$SERVICE" --region="$REGION" --to-revisions=<previous-revision>=100
 ```
 
-Migrations aren't rolled back automatically. Only roll back the app across a migration if the older code still works with the newer schema.
+Migrations aren't rolled back automatically. Only roll back the app across a migration if the older code still works with the newer schema. After such a rollback `/api/health/ready` returns 503 ("does not match this version of the app"), which is expected: the older code doesn't know the newer migration.
+
+Pinning traffic to a revision like this means a plain `gcloud run deploy` won't send traffic to its new revision any more. The deploy script moves traffic back to "latest" itself; by hand, run `gcloud run services update-traffic "$SERVICE" --region="$REGION" --to-latest`.
+
+To stop automatic deploys while you sort something out, set the repository variable `DEPLOY_ENABLED` to anything but `true` (see [Automatic deploys](#automatic-deploys-github-actions)).
 
 ## Free tier: what is free and what can cost money
 
@@ -254,6 +271,7 @@ Free-tier amounts change; check https://cloud.google.com/free and https://neon.t
 - **Secret Manager:** 6 active secret versions and 10,000 access operations free per month. Two secrets with one version each, read on instance start, is well within it.
 - **Neon free plan:** one project, 0.5 GB storage, a monthly allowance of compute hours with scale-to-zero.
 - **Cloud Logging:** the first 50 GiB of logs per month.
+- **GitHub Actions:** free for public repositories. Workload Identity Federation costs nothing.
 
 **Can cost money**
 
@@ -270,14 +288,133 @@ Set a budget alert so a mistake is noticed early: Console, **Billing**, **Budget
 
 ## Deploy script
 
-After the one-time setup (steps 1 to 3 and 5), `scripts/deploy-cloud-run.sh` does steps 4, 6 and 7. It reads everything from environment variables, has no account details in it, and by default **only prints** the commands:
+After the one-time setup (steps 1 to 3 and 5), `scripts/deploy-cloud-run.sh` does steps 4, 6 and 7. For a service that already exists it deploys like this, and each failure leaves the previous revision serving:
+
+| Step | If it fails |
+|---|---|
+| 1. Build and push the image | Nothing has changed. |
+| 2. Run the migration job | The upgrade runs in one transaction and rolls back. The service is untouched. |
+| 3. Deploy a new revision with `--no-traffic`, tagged `candidate` | If the revision doesn't start, no traffic moved. |
+| 4. Check `/api/health/ready` on the candidate's own URL (`https://candidate---...`), up to 6 tries 10 s apart | No traffic moved. The revision keeps the `candidate` tag so you can look at it; the next deploy replaces the tag. |
+| 5. Move all traffic to the new revision (`--to-latest`) and drop the tag | |
+| 6. Check `/api/health/ready` on the service URL | Traffic goes back to the revisions that served before step 5, with the same split. |
+
+**Migrations have to work with the previous release.** They run in step 2, so the old revision serves on the new schema until step 5, and again after any rollback. Add columns as nullable or with a default, and remove a column only in a release after the code stopped using it.
+
+If the service doesn't exist yet, step 3 creates it with `--allow-unauthenticated` (step 7 above) and there is nothing to roll back to. For an existing service the script doesn't pass `--allow-unauthenticated`: the public access setting carries over to new revisions, and the GitHub Actions deployer isn't allowed to change IAM.
+
+It reads everything from environment variables, has no account details in it, and by default **only prints** the commands:
 
 ```sh
 PROJECT_ID=your-project-id REGION=us-east1 scripts/deploy-cloud-run.sh          # print the commands
 PROJECT_ID=your-project-id REGION=us-east1 scripts/deploy-cloud-run.sh --run    # run them
 ```
 
-Run `scripts/deploy-cloud-run.sh --help` for the optional variables (service name, repository, tag, secret names, service account).
+Run `scripts/deploy-cloud-run.sh --help` for the optional variables (service name, repository, tag, secret names, service account, health check tries). It needs `jq` (`brew install jq`).
+
+## Automatic deploys (GitHub Actions)
+
+The "Deploy to Cloud Run" job in `.github/workflows/tests.yml` runs the deploy script on every push to main (that is, every merged PR):
+
+- It `needs` the three test jobs, so it only runs when all of them pass for that commit. If one fails, the deploy is skipped and the live app stays as it is.
+- It stays **skipped until the repository variable `DEPLOY_ENABLED` is `true`**. That lets the workflow be merged before the setup below exists, and it's the switch to pause automatic deploys later.
+- One deploy runs at a time and none is cancelled halfway. If several merges queue up, GitHub keeps only the newest waiting.
+- It deploys only the commit main points at. Tests for an older commit can finish after a newer one's; deploying the older commit then would put old code on a newer schema, so that run ends with a notice instead.
+- It signs in to Google Cloud with **Workload Identity Federation**: GitHub issues the job a short-lived OIDC token, and Google exchanges it for short-lived credentials of a deploy service account. There's no service account key to store, leak or rotate. GitHub only holds the names of the identity provider and the service account, as environment secrets.
+- It runs in the GitHub environment `production`, which only accepts deployments from main, and Google only accepts tokens from that environment on main in this repository. A workflow edited on a branch or in a PR can't get the credentials.
+
+### One-time setup
+
+Run these with your own account (a project owner), after steps 1 to 7. They use the variables from [Before you start](#before-you-start) plus these:
+
+```sh
+export PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
+export GITHUB_REPO=owner/Tournament-Engine                       # the repository's owner/name
+export GITHUB_REPO_ID=$(gh api "repos/$GITHUB_REPO" --jq .id)    # numeric, survives renames
+export POOL=github-actions
+export PROVIDER=tournament-engine
+export DEPLOY_SA_NAME=tournament-engine-deploy
+export DEPLOY_SA="$DEPLOY_SA_NAME@$PROJECT_ID.iam.gserviceaccount.com"
+```
+
+**1. Let Google trust GitHub's tokens for this repository, environment and branch only.**
+
+```sh
+gcloud services enable sts.googleapis.com iamcredentials.googleapis.com --project="$PROJECT_ID"
+
+gcloud iam workload-identity-pools create "$POOL" \
+  --project="$PROJECT_ID" --location=global --display-name="GitHub Actions"
+
+gcloud iam workload-identity-pools providers create-oidc "$PROVIDER" \
+  --project="$PROJECT_ID" --location=global --workload-identity-pool="$POOL" \
+  --display-name="Tournament Engine deploys" \
+  --issuer-uri="https://token.actions.githubusercontent.com" \
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref,attribute.environment=assertion.environment" \
+  --attribute-condition="assertion.repository_id == '$GITHUB_REPO_ID' && assertion.ref == 'refs/heads/main' && assertion.environment == 'production'"
+```
+
+**2. Create the deploy service account and give it only what a deploy needs.**
+
+```sh
+gcloud iam service-accounts create "$DEPLOY_SA_NAME" \
+  --project="$PROJECT_ID" --display-name="Tournament Engine deployer (GitHub Actions)"
+
+# Tokens that passed the condition above may act as the deployer.
+gcloud iam service-accounts add-iam-policy-binding "$DEPLOY_SA" --project="$PROJECT_ID" \
+  --role=roles/iam.workloadIdentityUser \
+  --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL/attribute.repository_id/$GITHUB_REPO_ID"
+
+# Push images, to this one repository.
+gcloud artifacts repositories add-iam-policy-binding "$REPO" \
+  --project="$PROJECT_ID" --location="$REGION" \
+  --member="serviceAccount:$DEPLOY_SA" --role=roles/artifactregistry.writer
+
+# Deploy the service and the migration job, and run the job.
+gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+  --member="serviceAccount:$DEPLOY_SA" --role=roles/run.developer --condition=None
+
+# Start revisions and job runs as the runtime account, and only that one.
+gcloud iam service-accounts add-iam-policy-binding "$SA" --project="$PROJECT_ID" \
+  --member="serviceAccount:$DEPLOY_SA" --role=roles/iam.serviceAccountUser
+```
+
+| Role | On | Why |
+|---|---|---|
+| `roles/artifactregistry.writer` | The `$REPO` repository | Push the image. Can't delete images or change the repository. |
+| `roles/run.developer` | The project | Deploy revisions, update the migration job, run it, move traffic. Can't change who may call the service (no `setIamPolicy`), so it can't make the app private or public. |
+| `roles/iam.serviceAccountUser` | The runtime account `$SA` only | Cloud Run requires it to run a revision or job as `$SA`. The deployer can't act as any other account. |
+
+The deployer gets no Secret Manager access: the runtime account reads the secrets when an instance starts. It has no key; `gcloud iam service-accounts keys list --iam-account="$DEPLOY_SA" --managed-by=user` should stay empty.
+
+**3. Configure GitHub.** The environment only accepts deployments from main, and the secrets and variables live on it, so only the deploy job sees them.
+
+```sh
+gh api -X PUT "repos/$GITHUB_REPO/environments/production" --input - <<'JSON'
+{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+JSON
+gh api -X POST "repos/$GITHUB_REPO/environments/production/deployment-branch-policies" \
+  -f name=main -f type=branch
+
+gh secret set GCP_WORKLOAD_IDENTITY_PROVIDER --repo "$GITHUB_REPO" --env production \
+  --body "projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL/providers/$PROVIDER"
+gh secret set GCP_DEPLOY_SERVICE_ACCOUNT --repo "$GITHUB_REPO" --env production --body "$DEPLOY_SA"
+gh variable set GCP_PROJECT_ID --repo "$GITHUB_REPO" --env production --body "$PROJECT_ID"
+gh variable set GCP_REGION --repo "$GITHUB_REPO" --env production --body "$REGION"
+```
+
+**4. Turn it on**, last:
+
+```sh
+gh variable set DEPLOY_ENABLED --repo "$GITHUB_REPO" --body true
+```
+
+The next merge to main deploys. To deploy the current main straight away, re-run its latest workflow run (`gh run list --branch main --limit 1`, then `gh run rerun <id>`); the tests run again first.
+
+### What a failed deploy looks like
+
+The job fails (a red X on the commit in main), its log ends with `DEPLOY FAILED:` and the reason, and the app keeps serving the revisions it served before (see the table under [Deploy script](#deploy-script)). Branch protection doesn't look at this job, so it doesn't block PRs. Fix forward with a new PR, or roll back by hand ([Rolling back](#rolling-back)).
+
+To pause automatic deploys: `gh variable set DEPLOY_ENABLED --repo "$GITHUB_REPO" --body false`.
 
 ## Tearing down
 
@@ -287,5 +424,8 @@ gcloud run jobs delete tournament-engine-migrate --region="$REGION"
 gcloud artifacts repositories delete "$REPO" --location="$REGION"
 gcloud secrets delete database-url
 gcloud secrets delete database-url-direct
+gcloud iam service-accounts delete "$DEPLOY_SA"
+gcloud iam workload-identity-pools delete "$POOL" --location=global
+gh variable delete DEPLOY_ENABLED --repo "$GITHUB_REPO"
 # or delete the whole project: gcloud projects delete "$PROJECT_ID"
 ```
