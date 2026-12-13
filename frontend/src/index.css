@@ -298,7 +298,9 @@ fieldset.swiss-thresholds {
   margin: 0.4rem 0 0;
 }
 
-/* Wide enough for name, record and status on a phone; long names wrap. */
+/* Fits name, record and status on a phone. Only the team name may wrap:
+   with overflow-wrap on every cell, the table shrank the Record and Status
+   columns until "Record" and "Eliminated" broke mid-word at 360px. */
 .standings {
   border-collapse: collapse;
   width: 100%;
@@ -310,11 +312,16 @@ fieldset.swiss-thresholds {
   text-align: left;
   padding: 0.4rem 0.5rem;
   border-bottom: 1px solid var(--border);
-  overflow-wrap: anywhere;
 }
 
 .standings tbody th {
   font-weight: normal;
+  overflow-wrap: anywhere;
+}
+
+.standings thead th,
+.standings td {
+  white-space: nowrap;
 }
 
 .swiss-status {

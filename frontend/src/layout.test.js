@@ -41,6 +41,17 @@ function declared(selector, property, { media = null, source = css } = {}) {
 const PHONE = { media: '(max-width: 30rem)' }
 
 describe('mobile layout (smoke test)', () => {
+  it('lets only team names wrap in the Swiss standings', () => {
+    // Wrapping every cell let the table squeeze Record and Status until
+    // "Record" and "Eliminated" broke mid-word at 360px.
+    expect(declared('.standings tbody th', 'overflow-wrap')).toBe('anywhere')
+    for (const selector of ['.standings th', '.standings td', '.standings thead th']) {
+      expect(declared(selector, 'overflow-wrap')).not.toBe('anywhere')
+    }
+    expect(declared('.standings td', 'white-space')).toBe('nowrap')
+    expect(declared('.standings thead th', 'white-space')).toBe('nowrap')
+  })
+
   it('scrolls the bracket sideways inside its own box', () => {
     expect(declared('.bracket', 'overflow-x')).toBe('auto')
     expect(declared('.bracket', 'max-width')).toBe('100%')
