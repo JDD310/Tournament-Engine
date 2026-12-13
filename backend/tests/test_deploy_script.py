@@ -1,5 +1,5 @@
 # AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-# in TE-16 (PR #13). Every commit to it is co-authored by Claude. See "AI
+# in TE-16 (PR #13), TE-64. Every commit to it is co-authored by Claude. See "AI
 # Assistance" in README.md.
 
 """scripts/deploy-cloud-run.sh, run against fake gcloud, docker, curl and git.
@@ -152,6 +152,11 @@ if positional[:2] == ["run", "deploy"]:
     saved_then_waited()
 
 if positional[:3] == ["run", "services", "update-traffic"]:
+    if state.get("update_traffic_denied"):
+        sys.exit(
+            "ERROR: (gcloud.run.services.update-traffic) PERMISSION_DENIED: "
+            "Permission 'run.services.update' denied on resource"
+        )
     if "remove-tags" in flags:
         remove_tags(flags["remove-tags"].split(","))
     tags = [e for e in svc["traffic"] if not e.get("percent")]
@@ -162,6 +167,18 @@ if positional[:3] == ["run", "services", "update-traffic"]:
         svc["traffic"] = [
             {"revisionName": rev, "percent": int(pct)} for rev, pct in split
         ] + tags
+    latest = svc["revisions"][-1]
+    if latest in state.get("fails_to_start", []) and latest != svc["latestReady"]:
+        # Real gcloud then waits for the whole service to be Ready, which it
+        # can't be while its latest revision never started (seen in TE-64).
+        # keep_tags_on_failure: the same error, but nothing was changed.
+        if not state.get("keep_tags_on_failure"):
+            save()
+        sys.exit(
+            "ERROR: (gcloud.run.services.update-traffic) The user-provided "
+            "container failed to start and listen on the port defined provided "
+            "by the PORT=8080 environment variable within the allocated timeout."
+        )
     saved_then_waited()
 
 sys.exit("fake gcloud: unexpected command %r" % args)
@@ -527,7 +544,7 @@ def test_a_deploy_gcloud_cannot_wait_for_moves_no_traffic(deploy):
 
 def test_a_leftover_tag_that_cannot_be_removed_stops_the_deploy(deploy):
     _, state, _ = deploy(live_service(unhealthy=["tournament-engine-00002"]), "--run")
-    state.update(unhealthy=[], deny_operations=True)
+    state.update(unhealthy=[], update_traffic_denied=True)
 
     result, state, commands = deploy(state, "--run")
 
@@ -536,3 +553,47 @@ def test_a_leftover_tag_that_cannot_be_removed_stops_the_deploy(deploy):
     assert "tournament-engine-00001=100 still serving" in result.stderr
     assert gcloud_steps(commands)[-1] == "run services update-traffic --remove-tags"
     assert serving(state) == {"tournament-engine-00001": 100}
+
+
+def test_a_revision_that_never_started_does_not_block_removing_the_tag(deploy):
+    # Production after TE-64: a candidate left tagged by a failed health check,
+    # then a later revision that never started, so the service isn't Ready and
+    # gcloud's update-traffic fails after it has removed the tag.
+    state = live_service(fails_to_start=["tournament-engine-00003"])
+    svc = state["service"]
+    svc["revisions"] += ["tournament-engine-00002", "tournament-engine-00003"]
+    svc["latestReady"] = "tournament-engine-00002"
+    svc["traffic"] = [
+        {"revisionName": "tournament-engine-00001", "percent": 100},
+        {"revisionName": "tournament-engine-00002", "tag": "candidate"},
+    ]
+
+    result, state, commands = deploy(state, "--run")
+
+    assert result.returncode == 0, result.stderr
+    assert "failed to start" in result.stderr
+    assert "carrying on" in result.stderr
+    assert gcloud_steps(commands)[2:] == [
+        "run services update-traffic --remove-tags",
+        "run deploy --no-traffic",
+        "run services update-traffic --to-latest --remove-tags",
+    ]
+    assert health_urls(commands) == [CANDIDATE_URL, READY_URL]
+    assert serving(state) == {"tournament-engine-00004": 100}
+    assert tags(state) == set()
+
+
+def test_a_failed_tag_removal_that_left_the_tag_stops_the_deploy(deploy):
+    # Same failure from gcloud, but the tag is still there: stop as before.
+    _, state, _ = deploy(live_service(unhealthy=["tournament-engine-00002"]), "--run")
+    state.update(unhealthy=[], fails_to_start=["tournament-engine-00003"])
+    state["service"]["revisions"].append("tournament-engine-00003")
+    state["keep_tags_on_failure"] = True
+
+    result, state, commands = deploy(state, "--run")
+
+    assert result.returncode == 1
+    assert "DEPLOY FAILED: couldn't remove the candidate tag" in result.stderr
+    assert gcloud_steps(commands)[-1] == "run services update-traffic --remove-tags"
+    assert serving(state) == {"tournament-engine-00001": 100}
+    assert tags(state) == {"candidate"}
