@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-# in TE-14 (PR #8), TE-16 (PR #13), TE-64. Every commit to it is co-authored
-# by Claude. See "AI Assistance" in README.md.
+# in TE-14 (PR #8), TE-16 (PR #13), TE-64 (PR #16). Every commit to it is
+# co-authored by Claude. See "AI Assistance" in README.md.
 
 # Build, push, migrate and deploy Tournament Engine to Cloud Run.
 #
