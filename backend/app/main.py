@@ -140,9 +140,7 @@ def ready(db: Session = Depends(get_db)) -> JSONResponse:
             current,
             head_revision(),
         )
-        return _not_ready(
-            "The database schema does not match this version of the app."
-        )
+        return _not_ready("The database schema does not match this version of the app.")
     return JSONResponse({"status": "ok"})
 
 
