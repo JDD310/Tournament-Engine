@@ -1,6 +1,6 @@
 // AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
 // in TE-4 (PR #1), TE-5 (PR #4), TE-6 (PR #5), TE-9 (PR #6), TE-10 (PR #7),
-// TE-7 (PR #10). Every commit to it is co-authored by Claude. See "AI
+// TE-7 (PR #10), TE-12. Every commit to it is co-authored by Claude. See "AI
 // Assistance" in README.md.
 
 import { render } from '@testing-library/react'
@@ -71,6 +71,7 @@ export const TOURNAMENT = {
   format: 'single_elimination',
   created_at: '2026-11-22T12:00:00Z',
   public_path: '/t/abc123',
+  visibility: 'private',
   completed_at: null,
   status: 'setting_up',
 }

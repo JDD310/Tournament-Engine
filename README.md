@@ -28,22 +28,22 @@ What works today:
 - **Swiss stages** with configurable win and loss thresholds (default 3 and 3): seeded round 1, same-record pairings in later rounds, rematch avoidance, byes for odd counts, and Advanced/Eliminated status.
 - **Swiss standings** ordered by status, record, Buchholz tiebreaker (the sum of opponents' current wins) and seed, with each team's opponents listed.
 - **Public tournament page** at `/t/<id>`: read-only bracket or Swiss standings, readable on a phone, and a friendly not-found page.
-- **Shared layout** (TE-76): a dark theme, and the same header and footer on every page. The header's Browse, Formats and Join with code links go to short sections on the home page, and Organizer dashboard to a page that explains how to get back to a tournament; the directory, codes and dashboard themselves are not built yet (TE-78, TE-79, TE-80).
+- **Public or private** (TE-12): public tournaments are listed on the home page, newest first; private ones (the default) are not, but anyone with the link can still open them. The organizer page has a share panel with the public link, a Copy link button and a QR code that can be downloaded as a PNG for printing.
+- **Shared layout** (TE-76): a dark theme, and the same header and footer on every page. The header's Browse, Formats and Join with code links go to short sections on the home page, and Organizer dashboard to a page that explains how to get back to a tournament; the searchable directory, codes and dashboard themselves are not built yet (TE-78, TE-79, TE-80).
 
 Planned but **not built** (moved to a post-submission sprint, see [Jira](https://jdd310.atlassian.net/jira/software/projects/TE/summary)):
 
 - Live updates with Server-Sent Events (TE-11). The public page shows the state when it was loaded; refresh to see new results.
-- Private tournaments and QR-code sharing (TE-12). Every tournament can be viewed by anyone with its link.
 - Best-of-3/5 series (TE-13). Each match is a single reported score.
 
 ## Using the app
 
-1. Open the [live app](https://tournament-engine-918541252491.us-east4.run.app) (or http://localhost:8080 when running with Docker) and click **Create tournament** in the header (the form is at `/create`). Pick **Single elimination** or **Swiss**; Swiss also asks how many wins advance a team and how many losses eliminate it.
+1. Open the [live app](https://tournament-engine-918541252491.us-east4.run.app) (or http://localhost:8080 when running with Docker) and click **Create tournament** in the header (the form is at `/create`). Pick **Single elimination** or **Swiss**; Swiss also asks how many wins advance a team and how many losses eliminate it. Choose **Public** to list the tournament on the home page, or leave it **Private** (link only); this can be changed later on the organizer page.
 2. You land on the **organizer page**. Bookmark it: its URL holds your private organizer token after the `#`, and it's the only way to manage the tournament. Anyone with this link can manage the tournament.
 3. Add at least two teams, and use **Up** and **Down** to set the seeds.
 4. Click **Generate Bracket** (or **Start Swiss stage**). The team list is now locked.
 5. Enter each match's score as it finishes. In single elimination the winner moves on automatically. In Swiss, once every match in a round has a result, generate the next round; the stage ends when every team has advanced or been eliminated.
-6. Share the **public link** (`/t/<id>`, shown on the organizer page) with players and spectators.
+6. Share the **public link** (`/t/<id>`) with players and spectators: the organizer page's **Share** panel copies it, and its QR code can be downloaded and printed for the venue.
 
 ### Using the API
 
@@ -62,7 +62,7 @@ The response includes the public path and the organizer link:
 
 ```json
 {"id": "mTwc2xJF", "name": "Friday Night Cup", "game": "Rocket League", "format": "single_elimination",
- "public_path": "/t/mTwc2xJF", "status": "setting_up",
+ "public_path": "/t/mTwc2xJF", "visibility": "private", "status": "setting_up",
  "admin_token": "-A37SqeVT0xL6I0Hl0XpqU2MDIkQNYxrsVaywc1AlyU",
  "admin_path": "/t/mTwc2xJF/manage#token=-A37SqeVT0xL6I0Hl0XpqU2MDIkQNYxrsVaywc1AlyU", "...": "..."}
 ```
@@ -85,6 +85,8 @@ Read what the public page shows (tournament, teams, bracket and Swiss stage in o
 ```
 curl -s http://localhost:8080/api/tournaments/$TID/public
 ```
+
+Tournaments are private unless created with `"visibility":"public"` (or switched later with `PATCH /api/tournaments/<id>` and the organizer token). `GET /api/tournaments` lists the 50 newest public tournaments.
 
 A Swiss tournament is created with `"format":"swiss"` (optionally `"wins_to_advance"` and `"losses_to_eliminate"`, 1 to 10), and each round is generated with `POST /api/tournaments/<id>/swiss/rounds` and the body `{"round": 1}`, `{"round": 2}` and so on.
 
