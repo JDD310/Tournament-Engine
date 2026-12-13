@@ -1,6 +1,6 @@
 # AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-# in TE-11. Every commit to it is co-authored by Claude. See "AI Assistance"
-# in README.md.
+# in TE-11 (PR #17). Every commit to it is co-authored by Claude. See "AI
+# Assistance" in README.md.
 
 """The live-updates stream for the public page (TE-11: TE-45).
 
@@ -9,11 +9,15 @@ these tests shorten the stream's lifetime and poll interval, and change the
 database from inside the poll to stand in for a score reported meanwhile.
 """
 
+import asyncio
 import json
+import time
 
+import httpx
 import pytest
 from sqlalchemy import select
 
+from app.main import app
 from app.models import Match, Tournament
 from app.routers import live
 
@@ -228,7 +232,48 @@ def test_too_many_streams_is_a_503_and_the_count_recovers(
     assert live.open_streams() == 0
 
 
+def test_the_cap_holds_for_simultaneous_requests(client, tournament, monkeypatch):
+    # Requests that arrive together all pass the check before any of them has
+    # finished its first read, so those still opening must count as well.
+    def slow_read(session_factory, tournament_id):
+        time.sleep(0.05)
+        return "x", "{}"
+
+    monkeypatch.setattr(live, "read_snapshot", slow_read)
+    monkeypatch.setattr(live, "MAX_STREAMS", 2)
+
+    async def burst():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as http:
+            responses = await asyncio.gather(
+                *(http.get(url(tournament, "/live")) for _ in range(6))
+            )
+        return sorted(r.status_code for r in responses)
+
+    assert asyncio.run(burst()) == [200, 200, 503, 503, 503, 503]
+    assert (live.open_streams(), live._opening) == (0, 0)
+
+
+def test_a_private_tournament_streams_like_public(client):
+    # TE-12: private means unlisted, not hidden. Anyone with the link can open
+    # the public page, and so its live updates too.
+    created = client.post(
+        "/api/tournaments", json={**TOURNAMENT, "visibility": "private"}
+    ).json()
+    assert created["visibility"] == "private"
+
+    _, events = stream(client, created)
+
+    [snapshot] = snapshots(events)
+    assert json.loads(snapshot["data"]) == client.get(url(created, "/public")).json()
+
+
 def test_stream_ends_before_cloud_runs_request_timeout():
     # Cloud Run cuts requests at 60 s (scripts/deploy-cloud-run.sh --timeout).
     assert LIFETIME + POLL_INTERVAL < 60
     assert MAX_STREAMS < 80  # --concurrency=80
+    # "Within a few seconds", but no faster: each poll reads the whole
+    # snapshot and counts against Neon's data-transfer allowance.
+    assert POLL_INTERVAL == 5

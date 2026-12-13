@@ -1,6 +1,6 @@
 # AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-# in TE-11. Every commit to it is co-authored by Claude. See "AI Assistance"
-# in README.md.
+# in TE-11 (PR #17). Every commit to it is co-authored by Claude. See "AI
+# Assistance" in README.md.
 
 """Live updates for the public page (TE-11): a Server-Sent Events stream.
 
@@ -23,8 +23,10 @@ with a 60 s request timeout, up to two instances, Neon behind a pooler):
   and no thread.
 * **Capped.** An open stream takes one of the instance's request slots
   (Cloud Run ``--concurrency=80``), so a process serves at most
-  ``MAX_STREAMS`` at once and answers 503 beyond that. The page keeps working
-  without live updates and tries again later.
+  ``MAX_STREAMS`` at once and answers 503 beyond that. Requests still doing
+  their first read count too, so a burst of simultaneous requests can't get
+  past the cap. The page keeps working without live updates and tries again
+  later.
 """
 
 import asyncio
@@ -47,8 +49,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/tournaments/{tournament_id}", tags=["public"])
 
 # How often each stream re-reads the snapshot. A change reaches open pages
-# within about this long.
-POLL_INTERVAL_SECONDS = 2.0
+# within about this long. Every poll reads the whole snapshot whether or not
+# anything changed, which counts against Neon's data-transfer allowance, so
+# this is as slow as "within a few seconds" allows.
+POLL_INTERVAL_SECONDS = 5.0
 # Ends each stream before Cloud Run's 60 s request timeout would cut it.
 STREAM_LIFETIME_SECONDS = 45.0
 # A comment line this often, so proxies don't treat a quiet stream as dead.
@@ -57,12 +61,17 @@ KEEPALIVE_SECONDS = 15.0
 RETRY_MILLISECONDS = 2000
 # Streams one process serves at once. Cloud Run sends an instance at most 80
 # requests (--concurrency=80); this leaves the rest for page loads and the API.
+# In practice it is also about the total: Cloud Run adds a second instance at
+# around 60% of --concurrency (48), which 40 streams alone don't reach.
 MAX_STREAMS = 40
 
 SessionFactory = Callable[[], Session]
 
-# Streams open in this process. Only touched on the event loop, so no lock.
+# Streams open in this process, and requests still doing their first read
+# (counted so simultaneous requests can't all pass the cap). Only touched on
+# the event loop, so no lock.
 _open_streams = 0
+_opening = 0
 
 
 def open_streams() -> int:
@@ -153,13 +162,20 @@ async def live_updates(
     snapshot. Sends it on connect (unless ``Last-Event-ID`` already matches)
     and again whenever it changes, then ends after about 45 seconds; the
     browser reconnects by itself."""
-    if _open_streams >= MAX_STREAMS:
+    global _opening
+    if _open_streams + _opening >= MAX_STREAMS:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "Too many live viewers right now. The page still works; refresh for new results.",
             headers={"Retry-After": "30"},
         )
-    first = await to_thread.run_sync(read_snapshot, session_factory, tournament_id)
+    # Counted until the stream itself counts (in _events), so a client that
+    # leaves before the stream starts can't leak a slot.
+    _opening += 1
+    try:
+        first = await to_thread.run_sync(read_snapshot, session_factory, tournament_id)
+    finally:
+        _opening -= 1
     if first is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Tournament not found.")
     return StreamingResponse(
