@@ -1,6 +1,6 @@
 // AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-// in TE-4 (PR #1), TE-6 (PR #5), TE-10 (PR #7), TE-7 (PR #10), TE-76 (PR #15).
-// Every commit to it is co-authored by Claude. See "AI Assistance" in
+// in TE-4 (PR #1), TE-6 (PR #5), TE-10 (PR #7), TE-7 (PR #10), TE-76 (PR #15),
+// TE-11. Every commit to it is co-authored by Claude. See "AI Assistance" in
 // README.md.
 
 import { useEffect, useState } from 'react'
@@ -8,6 +8,7 @@ import { useParams } from 'react-router-dom'
 import { ApiError, FORMAT_LABELS, getPublicView, STATUS_LABELS } from '../api.js'
 import BracketView from '../components/BracketView.jsx'
 import SwissView from '../components/SwissView.jsx'
+import { useLiveUpdates } from '../useLiveUpdates.js'
 import NotFoundPage from './NotFoundPage.jsx'
 
 const UNKNOWN_STATUS_LABEL = 'Unavailable'
@@ -27,6 +28,9 @@ export default function TournamentPage() {
   // 'not-found' for a 404; 'failed' for a network or server error.
   const [error, setError] = useState(null)
   const [attempt, setAttempt] = useState(0)
+  // Once the page has loaded, new results arrive over Server-Sent Events
+  // (TE-11). If that connection fails the page still shows what it loaded.
+  const live = useLiveUpdates(id, view !== null && !unknownTab, setView)
 
   useEffect(() => {
     if (unknownTab) return
@@ -88,6 +92,7 @@ export default function TournamentPage() {
         >
           {knownStatus ? STATUS_LABELS[tournament.status] : UNKNOWN_STATUS_LABEL}
         </span>
+        <LiveIndicator state={live} />
       </p>
       {tournament.format === 'swiss' ? (
         <section aria-labelledby="swiss-heading">
@@ -115,6 +120,19 @@ export default function TournamentPage() {
         </section>
       )}
     </main>
+  )
+}
+
+// Says whether results update by themselves. Nothing while connecting (the
+// first second or two), with the tab hidden, or without EventSource support.
+function LiveIndicator({ state }) {
+  let text = null
+  if (state === 'live') text = 'Live: new results appear automatically'
+  if (state === 'reconnecting') text = 'Reconnecting to live updates; refresh to see new results'
+  return (
+    <span className={`live-indicator live-${state}`} aria-live="polite" data-testid="live">
+      {text}
+    </span>
   )
 }
 

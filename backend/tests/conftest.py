@@ -1,6 +1,6 @@
 # AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-# in TE-4 (PR #1), TE-69 (PR #2), TE-15 (PR #12), TE-16 (PR #13). Every commit
-# to it is co-authored by Claude. See "AI Assistance" in README.md.
+# in TE-4 (PR #1), TE-69 (PR #2), TE-15 (PR #12), TE-16 (PR #13), TE-11. Every
+# commit to it is co-authored by Claude. See "AI Assistance" in README.md.
 
 """Shared fixtures, and the guards that keep the tests off real databases.
 
@@ -185,7 +185,7 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from app import migrate  # noqa: E402
-from app.db import get_db  # noqa: E402
+from app.db import get_db, get_session_factory  # noqa: E402
 from app.main import app  # noqa: E402
 
 # Node ids of skipped tests and modules, for --require-postgres.
@@ -286,6 +286,7 @@ def client(engine):
             yield session
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_session_factory] = lambda: TestSession
     # Not used as a context manager, so no lifespan/startup hooks run. The
     # schema comes from the migrations applied by the engine fixture.
     yield TestClient(app)

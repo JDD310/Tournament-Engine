@@ -1,12 +1,13 @@
 // AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-// in TE-6 (PR #5), TE-9 (PR #6), TE-10 (PR #7), TE-7 (PR #10), TE-8 (PR #11).
-// Every commit to it is co-authored by Claude. See "AI Assistance" in
+// in TE-6 (PR #5), TE-9 (PR #6), TE-10 (PR #7), TE-7 (PR #10), TE-8 (PR #11),
+// TE-11. Every commit to it is co-authored by Claude. See "AI Assistance" in
 // README.md.
 
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SIX_TEAM_BRACKET, withResults } from '../test/brackets.js'
+import { installFakeEventSource, latestSource } from '../test/eventSource.js'
 import { ROUND_TWO, COMPLETE as SWISS_COMPLETE } from '../test/swiss.js'
 import { jsonResponse, mockEveryFetch, NO_BRACKET, renderAt, TOURNAMENT } from '../test/helpers.jsx'
 
@@ -244,5 +245,84 @@ describe('TournamentPage', () => {
       expect(screen.getByRole('table', { name: 'Standings' })).toHaveTextContent('Advanced')
       expect(screen.getByRole('table', { name: 'Standings' })).toHaveTextContent('Eliminated')
     })
+  })
+})
+
+describe('TournamentPage live updates', () => {
+  it('subscribes to the live stream once loaded and says when it is live', async () => {
+    const Fake = installFakeEventSource()
+    respondWith(publicView())
+    renderAt('/t/abc123')
+
+    await screen.findByRole('heading', { name: 'Friday Night Smash' })
+    expect(Fake.instances).toHaveLength(1)
+    expect(latestSource().url).toBe('/api/tournaments/abc123/live')
+    expect(screen.getByTestId('live')).toBeEmptyDOMElement()
+
+    act(() => latestSource().open())
+    expect(screen.getByTestId('live')).toHaveTextContent('Live: new results appear automatically')
+    expectNoEditControls()
+  })
+
+  it('shows a reported score without reloading', async () => {
+    installFakeEventSource()
+    const partly = withResults({ 12: [1, 3] })
+    const fetchMock = respondWith(
+      publicView({ status: 'in_progress', teams: LOCKED_TEAMS, bracket: SIX_TEAM_BRACKET }),
+    )
+    renderAt('/t/abc123')
+    await screen.findByRole('heading', { name: 'Bracket' })
+    const qf2 = () => within(screen.getByRole('list', { name: 'Quarterfinals, match 2' }))
+    expect(scoreOf(qf2(), 'Echo')).toBeNull()
+
+    act(() => {
+      latestSource().open()
+      latestSource().send(
+        'snapshot',
+        publicView({ status: 'in_progress', teams: LOCKED_TEAMS, bracket: partly }),
+      )
+    })
+    expect(scoreOf(qf2(), 'Delta')).toBe('1')
+    expect(scoreOf(qf2(), 'Echo')).toBe('3')
+
+    act(() =>
+      latestSource().send(
+        'snapshot',
+        publicView({ status: 'complete', teams: LOCKED_TEAMS, bracket: COMPLETE }),
+      ),
+    )
+    expect(screen.getByTestId('status')).toHaveTextContent('Complete')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps showing what it loaded when the stream is refused', async () => {
+    const Fake = installFakeEventSource()
+    respondWith(publicView())
+    renderAt('/t/abc123')
+    await screen.findByRole('heading', { name: 'Friday Night Smash' })
+
+    act(() => latestSource().drop(Fake.CLOSED))
+    expect(screen.getByRole('heading', { name: 'Friday Night Smash' })).toBeInTheDocument()
+    expect(screen.getByTestId('live')).toHaveTextContent(
+      'Reconnecting to live updates; refresh to see new results',
+    )
+  })
+
+  it("doesn't subscribe to a tournament that failed to load", async () => {
+    const Fake = installFakeEventSource()
+    mockEveryFetch(jsonResponse(404, { detail: 'Tournament not found.' }))
+    renderAt('/t/abc123')
+
+    expect(await screen.findByRole('heading', { name: /not found/i })).toBeInTheDocument()
+    expect(Fake.instances).toHaveLength(0)
+  })
+
+  it('works without EventSource support', async () => {
+    vi.stubGlobal('EventSource', undefined)
+    respondWith(publicView())
+    renderAt('/t/abc123')
+
+    await screen.findByRole('heading', { name: 'Friday Night Smash' })
+    expect(screen.getByTestId('live')).toBeEmptyDOMElement()
   })
 })
