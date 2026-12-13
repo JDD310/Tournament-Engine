@@ -1,6 +1,6 @@
 // AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-// in TE-4 (PR #1), TE-70 (PR #3), TE-7 (PR #10). Every commit to it is co-
-// authored by Claude. See "AI Assistance" in README.md.
+// in TE-4 (PR #1), TE-70 (PR #3), TE-7 (PR #10), TE-76 (PR #15). Every commit
+// to it is co-authored by Claude. See "AI Assistance" in README.md.
 
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -12,7 +12,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('CreateTournamentPage', () => {
   it('shows required-field errors without calling the API', async () => {
     const fetchMock = mockFetch()
-    renderAt('/')
+    renderAt('/create')
 
     await userEvent.click(screen.getByRole('button', { name: 'Create tournament' }))
 
@@ -31,7 +31,7 @@ describe('CreateTournamentPage', () => {
       }),
       jsonResponse(200, TOURNAMENT),
     )
-    renderAt('/')
+    renderAt('/create')
 
     await userEvent.type(screen.getByLabelText('Tournament name'), 'Friday Night Smash')
     await userEvent.type(screen.getByLabelText('Game'), 'Super Smash Bros.')
@@ -62,7 +62,7 @@ describe('CreateTournamentPage', () => {
         errors: [{ field: 'game', message: 'Game must be 100 characters or fewer.' }],
       }),
     )
-    renderAt('/')
+    renderAt('/create')
 
     await userEvent.type(screen.getByLabelText('Tournament name'), 'Cup')
     await userEvent.type(screen.getByLabelText('Game'), 'Chess')
@@ -82,7 +82,7 @@ describe('CreateTournamentPage', () => {
       }),
       jsonResponse(200, { ...TOURNAMENT, format: 'swiss' }),
     )
-    renderAt('/')
+    renderAt('/create')
 
     expect(screen.queryByLabelText('Wins to advance')).not.toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Tournament name'), 'Swiss Cup')
@@ -106,7 +106,7 @@ describe('CreateTournamentPage', () => {
 
   it('checks the thresholds before calling the API', async () => {
     const fetchMock = mockFetch()
-    renderAt('/')
+    renderAt('/create')
 
     await userEvent.type(screen.getByLabelText('Tournament name'), 'Swiss Cup')
     await userEvent.type(screen.getByLabelText('Game'), 'Counter-Strike 2')

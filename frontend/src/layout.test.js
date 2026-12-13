@@ -1,13 +1,13 @@
 // AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-// in TE-10 (PR #7), TE-7 (PR #10), TE-8 (PR #11). Every commit to it is co-
-// authored by Claude. See "AI Assistance" in README.md.
+// in TE-10 (PR #7), TE-7 (PR #10), TE-8 (PR #11), TE-76 (PR #15). Every commit
+// to it is co-authored by Claude. See "AI Assistance" in README.md.
 
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 // A smoke test only. jsdom doesn't lay pages out, so this checks that the CSS
 // rules which keep the bracket readable on a phone are still there. The real
-// layout check is loading the page in headless Chrome at 360px and 400px wide.
+// layout check is a person loading the page at 360px and 400px wide.
 const css = readFileSync('src/index.css', 'utf8')
 
 // Parse with jsdom's own CSS parser (the test environment), so formatting,
@@ -43,6 +43,7 @@ function declared(selector, property, { media = null, source = css } = {}) {
 }
 
 const PHONE = { media: '(max-width: 30rem)' }
+const UNDER_768 = { media: '(max-width: 767.98px)' }
 
 describe('mobile layout (smoke test)', () => {
   it('lets only team names wrap in the Swiss standings', () => {
@@ -93,5 +94,37 @@ describe('mobile layout (smoke test)', () => {
     expect(readFileSync('index.html', 'utf8')).toMatch(
       /<meta name="viewport" content="width=device-width, initial-scale=1.0" \/>/,
     )
+  })
+})
+
+describe('shared layout (smoke test)', () => {
+  it('wraps the header onto rows under 768px', () => {
+    expect(declared('.site-nav', 'flex-wrap')).toBe('wrap')
+    expect(declared('.site-nav-links', 'flex-wrap')).toBe('wrap')
+    expect(declared('.site-nav-actions', 'flex-wrap')).toBe('wrap')
+    expect(declared('.site-nav-links', 'flex-basis', UNDER_768)).toBe('100%')
+    expect(declared('.site-nav-actions', 'flex-basis', UNDER_768)).toBe('100%')
+  })
+
+  it('stacks a sidebar under the main content under 768px', () => {
+    expect(declared('.with-sidebar', 'flex-wrap')).toBe('wrap')
+    expect(declared('.with-sidebar', 'flex-direction', UNDER_768)).toBe('column')
+    // min-width: 0 lets wide content scroll in its own box instead of
+    // stretching the column (and the page).
+    expect(declared('.with-sidebar > .with-sidebar-main', 'min-width')).toMatch(/^0(px)?$/)
+    expect(declared('.site-content', 'min-width')).toMatch(/^0(px)?$/)
+  })
+
+  it('makes every link, button and form control at least 44px tall', () => {
+    expect(css).toMatch(/--tap:\s*44px;/)
+    for (const selector of ['a', 'button', 'input', 'select']) {
+      expect(declared(selector, 'min-height')).toBe('var(--tap)')
+    }
+    // min-height only applies to a link once it isn't display: inline.
+    expect(declared('a', 'display')).toBe('inline-flex')
+  })
+
+  it('shows a focus ring for keyboard users', () => {
+    expect(declared(':focus-visible', 'outline')).toMatch(/2px solid/)
   })
 })

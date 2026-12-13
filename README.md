@@ -28,6 +28,7 @@ What works today:
 - **Swiss stages** with configurable win and loss thresholds (default 3 and 3): seeded round 1, same-record pairings in later rounds, rematch avoidance, byes for odd counts, and Advanced/Eliminated status.
 - **Swiss standings** ordered by status, record, Buchholz tiebreaker (the sum of opponents' current wins) and seed, with each team's opponents listed.
 - **Public tournament page** at `/t/<id>`: read-only bracket or Swiss standings, readable on a phone, and a friendly not-found page.
+- **Shared layout** (TE-76): a dark theme, and the same header and footer on every page. The header's Browse, Formats and Join with code links go to short sections on the home page, and Organizer dashboard to a page that explains how to get back to a tournament; the directory, codes and dashboard themselves are not built yet (TE-78, TE-79, TE-80).
 
 Planned but **not built** (moved to a post-submission sprint, see [Jira](https://jdd310.atlassian.net/jira/software/projects/TE/summary)):
 
@@ -37,7 +38,7 @@ Planned but **not built** (moved to a post-submission sprint, see [Jira](https:/
 
 ## Using the app
 
-1. Open the [live app](https://tournament-engine-918541252491.us-east4.run.app) (or http://localhost:8080 when running with Docker) and create a tournament. Pick **Single elimination** or **Swiss**; Swiss also asks how many wins advance a team and how many losses eliminate it.
+1. Open the [live app](https://tournament-engine-918541252491.us-east4.run.app) (or http://localhost:8080 when running with Docker) and click **Create tournament** in the header (the form is at `/create`). Pick **Single elimination** or **Swiss**; Swiss also asks how many wins advance a team and how many losses eliminate it.
 2. You land on the **organizer page**. Bookmark it: its URL holds your private organizer token after the `#`, and it's the only way to manage the tournament. Anyone with this link can manage the tournament.
 3. Add at least two teams, and use **Up** and **Down** to set the seeds.
 4. Click **Generate Bracket** (or **Start Swiss stage**). The team list is now locked.
