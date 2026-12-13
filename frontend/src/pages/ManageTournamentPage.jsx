@@ -1,7 +1,7 @@
 // AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
 // in TE-4 (PR #1), TE-70 (PR #3), TE-5 (PR #4), TE-6 (PR #5), TE-7 (PR #10),
-// TE-12. Every commit to it is co-authored by Claude. See "AI Assistance" in
-// README.md.
+// TE-12 (PR #18). Every commit to it is co-authored by Claude. See "AI
+// Assistance" in README.md.
 
 import { useEffect, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
