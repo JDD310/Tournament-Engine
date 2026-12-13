@@ -1,7 +1,7 @@
 # AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
 # in TE-4 (PR #1), TE-5 (PR #4), TE-6 (PR #5), TE-9 (PR #6), TE-10 (PR #7),
-# TE-7 (PR #10), TE-8 (PR #11). Every commit to it is co-authored by Claude.
-# See "AI Assistance" in README.md.
+# TE-7 (PR #10), TE-8 (PR #11), TE-12 (PR #18). Every commit to it is
+# co-authored by Claude. See "AI Assistance" in README.md.
 
 from datetime import datetime
 from enum import Enum
@@ -42,6 +42,18 @@ class TournamentFormat(str, Enum):
     swiss = "swiss"
 
 
+class TournamentVisibility(str, Enum):
+    """Who can find a tournament (TE-12). Anyone with the link can open either."""
+
+    # Listed on the home page.
+    public = "public"
+    # Not listed; only people with the link (or QR code) can find it.
+    private = "private"
+
+
+DEFAULT_VISIBILITY = TournamentVisibility.private
+
+
 class TournamentStatus(str, Enum):
     """Where a tournament is. Derived from other columns, never stored."""
 
@@ -70,6 +82,11 @@ class TournamentCreate(BaseModel):
     name: str = Field(description="Tournament name")
     game: str = Field(description="Game being played")
     format: TournamentFormat
+    visibility: TournamentVisibility = Field(
+        default=DEFAULT_VISIBILITY,
+        description="public: listed on the home page. private (default): only "
+        "people with the link can find it.",
+    )
     # Swiss only; leave out (or null) for other formats. Default 3 for Swiss.
     wins_to_advance: int | None = Field(
         default=None,
@@ -123,6 +140,15 @@ class TournamentCreate(BaseModel):
 class TournamentUpdate(BaseModel):
     name: str | None = None
     game: str | None = None
+    visibility: TournamentVisibility | None = None
+
+    @field_validator("visibility", mode="before")
+    @classmethod
+    def visibility_not_null(cls, value: object) -> object:
+        # Leaving the field out keeps the current visibility; null isn't one.
+        if value is None:
+            raise ValueError("Visibility must be public or private.")
+        return value
 
     @field_validator("name", mode="before")
     @classmethod
@@ -144,6 +170,7 @@ class TournamentPublic(BaseModel):
     format: TournamentFormat
     created_at: datetime
     public_path: str
+    visibility: TournamentVisibility
     # Set when the tournament is Complete: the final is reported, or every
     # Swiss team has advanced or been eliminated.
     completed_at: datetime | None = None
@@ -156,6 +183,12 @@ class TournamentPublic(BaseModel):
 class TournamentCreated(TournamentPublic):
     admin_token: str
     admin_path: str
+
+
+class TournamentList(BaseModel):
+    """The public tournaments on the home page, newest first."""
+
+    tournaments: list[TournamentPublic]
 
 
 class TeamName(BaseModel):

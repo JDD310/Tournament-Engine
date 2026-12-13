@@ -1,12 +1,14 @@
 // AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-// in TE-76 (PR #15). Every commit to it is co-authored by Claude. See "AI
-// Assistance" in README.md.
+// in TE-76 (PR #15), TE-12 (PR #18). Every commit to it is co-authored by
+// Claude. See "AI Assistance" in README.md.
 
 import { Link } from 'react-router-dom'
+import PublicTournamentList from '../components/PublicTournamentList.jsx'
 
 // A short home page so the header's Browse, Formats and Join with code links
 // have somewhere to land. The full hero, format cards and directory are
-// TE-77, TE-78 and TE-79; this page only says what exists today.
+// TE-77, TE-78 and TE-79; this page only says what exists today. The
+// public tournament list is TE-12's basic version of the directory.
 export default function HomePage() {
   return (
     <main className="home">
@@ -45,10 +47,7 @@ export default function HomePage() {
 
       <section id="browse" className="home-section" tabIndex={-1} aria-labelledby="browse-title">
         <h2 id="browse-title">Public tournaments</h2>
-        <p className="muted">
-          A directory of public tournaments isn&apos;t available yet. To follow an event, open the
-          link its organizer shared with you.
-        </p>
+        <PublicTournamentList />
       </section>
 
       <section id="join" className="home-section" tabIndex={-1} aria-labelledby="join-title">

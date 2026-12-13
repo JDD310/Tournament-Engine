@@ -1,6 +1,7 @@
 // AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-// in TE-4 (PR #1), TE-70 (PR #3), TE-6 (PR #5), TE-7 (PR #10). Every commit to
-// it is co-authored by Claude. See "AI Assistance" in README.md.
+// in TE-4 (PR #1), TE-70 (PR #3), TE-6 (PR #5), TE-7 (PR #10), TE-12 (PR #18).
+// Every commit to it is co-authored by Claude. See "AI Assistance" in
+// README.md.
 
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -79,6 +80,55 @@ describe('ManageTournamentPage', () => {
     expect(url).not.toContain('secret-token')
     expect(init.method).toBe('PATCH')
     expect(init.headers['X-Admin-Token']).toBe('secret-token')
+  })
+
+  it('shows a share card with a QR code of the public link', async () => {
+    mockFetch(jsonResponse(200, TOURNAMENT))
+    renderAt('/t/abc123/manage#token=secret-token')
+
+    const publicUrl = `${window.location.origin}/t/abc123`
+    expect(
+      await screen.findByRole('img', { name: `QR code that opens ${publicUrl}` }),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('public-url')).toHaveAttribute('href', publicUrl)
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Download QR code' })).toBeInTheDocument()
+    // The organizer token never goes into the shared link or its QR code.
+    expect(screen.getByTestId('qr-code').outerHTML).not.toContain('secret-token')
+    expect(screen.getByTestId('public-url')).not.toHaveTextContent('secret-token')
+  })
+
+  it('makes the tournament public', async () => {
+    const fetchMock = mockFetch(
+      jsonResponse(200, TOURNAMENT),
+      jsonResponse(200, { ...TOURNAMENT, visibility: 'public' }),
+    )
+    renderAt('/t/abc123/manage#token=secret-token')
+
+    expect(await screen.findByRole('radio', { name: /Private/ })).toBeChecked()
+    expect(screen.getByText(/isn't listed on the home page/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: /Public/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByText('Changes saved.')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Public/ })).toBeChecked()
+    expect(screen.getByText(/Anyone can find this tournament/)).toBeInTheDocument()
+    const [url, init] = fetchMock.mock.calls[1]
+    expect(url).toBe('/api/tournaments/abc123')
+    expect(init.method).toBe('PATCH')
+    expect(JSON.parse(init.body)).toEqual({
+      name: 'Friday Night Smash',
+      game: 'Super Smash Bros.',
+      visibility: 'public',
+    })
+  })
+
+  it('shows a public tournament as public', async () => {
+    mockFetch(jsonResponse(200, { ...TOURNAMENT, visibility: 'public' }))
+    renderAt('/t/abc123/manage#token=secret-token')
+
+    expect(await screen.findByRole('radio', { name: /Public/ })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /Private/ })).not.toBeChecked()
   })
 
   it('validates edits before saving', async () => {
