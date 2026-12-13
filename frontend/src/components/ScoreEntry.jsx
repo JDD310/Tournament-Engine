@@ -31,7 +31,8 @@ const initial = (score) => (score === null || score === undefined ? '' : String(
 
 // Report or edit one match's score (management page only). onSubmit(team1,
 // team2) saves it and resolves to whether it worked; the form closes if so.
-export default function ScoreEntry({ match, onSubmit }) {
+// tieMessage: why a tie is refused, for the tournament's format.
+export default function ScoreEntry({ match, onSubmit, tieMessage }) {
   const [open, setOpen] = useState(false)
   const [values, setValues] = useState({ team1: '', team2: '' })
   const [errors, setErrors] = useState({})
@@ -50,7 +51,7 @@ export default function ScoreEntry({ match, onSubmit }) {
 
   async function handleSubmit(event) {
     event.preventDefault()
-    const result = validateScores(values.team1, values.team2, team1, team2)
+    const result = validateScores(values.team1, values.team2, team1, team2, tieMessage)
     setErrors(result.errors)
     if (Object.keys(result.errors).length > 0) return
     setSaving(true)

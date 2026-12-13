@@ -1,4 +1,5 @@
-export default function TextField({ id, label, value, onChange, error }) {
+// type and inputMode are passed to the input (e.g. 'number' and 'numeric').
+export default function TextField({ id, label, value, onChange, error, type, inputMode }) {
   const errorId = `${id}-error`
   return (
     <div className="field">
@@ -6,6 +7,8 @@ export default function TextField({ id, label, value, onChange, error }) {
       <input
         id={id}
         name={id}
+        type={type}
+        inputMode={inputMode}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-invalid={error ? 'true' : 'false'}

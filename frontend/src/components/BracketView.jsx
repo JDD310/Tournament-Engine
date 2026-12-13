@@ -7,7 +7,7 @@
 // renderMatchActions(match): optional; its result is shown under each match.
 // Only the management page passes it, so the public bracket stays read-only.
 
-function TeamLine({ team, isWinner, placeholder, score }) {
+function TeamLine({ team, isWinner, placeholder, score, winnerText }) {
   if (!team) {
     return <li className="bracket-team bracket-team-empty">{placeholder}</li>
   }
@@ -16,12 +16,15 @@ function TeamLine({ team, isWinner, placeholder, score }) {
       {team.seed !== null && <span className="bracket-seed">{team.seed}</span>}
       <span className="bracket-team-name">{team.name}</span>
       {score !== null && score !== undefined && <span className="bracket-score">{score}</span>}
-      {isWinner && <span className="visually-hidden"> (advances)</span>}
+      {isWinner && <span className="visually-hidden"> {winnerText}</span>}
     </li>
   )
 }
 
-function MatchCard({ match, label, actions }) {
+// One match: both teams, their scores and the winner. Also used by the Swiss
+// view, which passes winnerText="(won)" since a Swiss winner doesn't advance
+// to a next match.
+export function MatchCard({ match, label, actions, winnerText = '(advances)' }) {
   const winner = (team) => team !== null && match.winner_id === team.id
   return (
     <li className={match.is_bye ? 'bracket-match bracket-match-bye' : 'bracket-match'}>
@@ -31,12 +34,14 @@ function MatchCard({ match, label, actions }) {
           isWinner={winner(match.team1)}
           placeholder="TBD"
           score={match.team1_score}
+          winnerText={winnerText}
         />
         <TeamLine
           team={match.team2}
           isWinner={winner(match.team2)}
           placeholder={match.is_bye ? 'Bye' : 'TBD'}
           score={match.team2_score}
+          winnerText={winnerText}
         />
       </ul>
       {actions}

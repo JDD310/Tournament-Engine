@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
 import { FORMAT_LABELS, getTournamentAsAdmin, updateTournament } from '../api.js'
 import ManageBracket from '../components/ManageBracket.jsx'
+import ManageSwiss from '../components/ManageSwiss.jsx'
 import TeamManager from '../components/TeamManager.jsx'
 import TextField from '../components/TextField.jsx'
 import { validateTournament } from '../validation.js'
@@ -19,7 +20,8 @@ export default function ManageTournamentPage() {
   const [errors, setErrors] = useState({})
   const [saveMessage, setSaveMessage] = useState(null)
   const [saving, setSaving] = useState(false)
-  // Bumped after the bracket is generated so the team list reloads as locked.
+  // Bumped after the bracket (or Swiss round 1) is generated so the team list
+  // reloads as locked.
   const [teamsVersion, setTeamsVersion] = useState(0)
 
   useEffect(() => {
@@ -87,6 +89,13 @@ export default function ManageTournamentPage() {
       <h1>{tournament.name}</h1>
       <p>
         {tournament.game} &middot; {FORMAT_LABELS[tournament.format] ?? tournament.format}
+        {tournament.format === 'swiss' && (
+          <>
+            {' '}
+            &middot; {tournament.wins_to_advance} wins to advance, {tournament.losses_to_eliminate}{' '}
+            losses to eliminate
+          </>
+        )}
       </p>
 
       {location.state?.justCreated && (
@@ -136,11 +145,19 @@ export default function ManageTournamentPage() {
 
       <TeamManager tournamentId={id} adminToken={token} reloadKey={teamsVersion} />
 
-      <ManageBracket
-        tournamentId={id}
-        adminToken={token}
-        onGenerated={() => setTeamsVersion((v) => v + 1)}
-      />
+      {tournament.format === 'swiss' ? (
+        <ManageSwiss
+          tournamentId={id}
+          adminToken={token}
+          onStarted={() => setTeamsVersion((v) => v + 1)}
+        />
+      ) : (
+        <ManageBracket
+          tournamentId={id}
+          adminToken={token}
+          onGenerated={() => setTeamsVersion((v) => v + 1)}
+        />
+      )}
     </main>
   )
 }
