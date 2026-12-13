@@ -1,6 +1,6 @@
 // AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-// in TE-11. Every commit to it is co-authored by Claude. See "AI Assistance"
-// in README.md.
+// in TE-11 (PR #17). Every commit to it is co-authored by Claude. See "AI
+// Assistance" in README.md.
 
 import { vi } from 'vitest'
 

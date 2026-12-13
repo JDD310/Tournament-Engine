@@ -213,7 +213,7 @@ What the settings do:
 | `--max-instances=2` | Caps cost and the number of Neon connections if something hammers the URL. |
 | `--cpu=1 --memory=512Mi` | Small and enough for this app. |
 | `--cpu-throttling` | Request-based billing: you're billed only while a request is being handled. This is the default; it's spelled out because `--no-cpu-throttling` would bill for the whole instance lifetime. |
-| `--timeout=60s` | Plenty for a request even when Neon has to wake up first. |
+| `--timeout=60s` | Plenty for a request even when Neon has to wake up first. The live-updates stream (`/api/tournaments/<id>/live`, TE-11) ends each response after about 45 s to stay inside it, and the browser reconnects. |
 
 ### Neon cold starts and Cloud Run startup
 
@@ -318,6 +318,8 @@ After the one-time setup (steps 1 to 3 and 5), `scripts/deploy-cloud-run.sh` doe
 | 4. Check `/api/health/ready` on the candidate's own URL (`https://candidate---...`), up to 6 tries 10 s apart | No traffic moved. The revision keeps the `candidate` tag so you can look at it; the next deploy replaces the tag. Until then the rejected revision is **still publicly reachable** at its `candidate---` URL, against the production database. To take it down sooner: `gcloud run services update-traffic "$SERVICE" --region="$REGION" --remove-tags=candidate`. |
 | 5. Move all traffic to the new revision (`--to-latest`) and drop the tag | |
 | 6. Check `/api/health/ready` on the service URL | Traffic goes back to the revisions that served before step 5, with the same split. |
+
+**The case in step 3 happened once.** The TE-64 failure tests on December 13, 2026 left a `candidate` tag and a latest revision that never started (image `app:te64-broken`). The next deploy, for PR #14 (run 49163632760, attempt 1), failed at step 3: `update-traffic --remove-tags=candidate` removed the tag but then waited for the whole service to be ready, which the broken revision never was, so gcloud exited with an error and the script stopped. Traffic stayed on `tournament-engine-00002-sem` throughout. Rerunning the job (attempt 2) found no tag and deployed `tournament-engine-00008-yil`. PR #16 then changed the script to describe the service again after such an error and continue only if the tag is gone and the serving split is unchanged; `tests/test_deploy_script.py` reproduces the failure with the fake gcloud.
 
 **Migrations have to work with the previous release.** They run in step 2, so the old revision serves on the new schema until step 5, and again after any rollback. Add columns as nullable or with a default, and remove a column only in a release after the code stopped using it.
 
@@ -426,7 +428,7 @@ Those pages leave out one permission. After `gcloud run deploy` or `gcloud run s
 | `projects/$PROJECT_ID/roles/runOperationViewer` (custom, only `run.operations.get`) | The project | Read a Cloud Run operation by its name, which is how gcloud waits for a change. An operation's result includes the service or job it changed, so the deployer could read another Cloud Run resource's configuration if it knew a recent operation's ID. It can't list operations, and it can't change anything. |
 | `roles/iam.serviceAccountUser` | The runtime account `$SA` only | Cloud Run requires it to run a revision or job as `$SA`. The deployer can't act as any other account. |
 
-What each call in a deploy needs, and where that comes from. This was checked against the gcloud source (SDK 595.0.0), `gcloud iam roles describe` and `gcloud iam list-testable-permissions` on the live service, job and project. It hasn't been tried with the real deployer yet, so the first real deploy (TE-64) is what proves it. In particular, Google's API reference doesn't say which permission waiting on an operation checks; `run.operations.get` is the only permission for reading operations, and it's the one named in reports of this failure.
+What each call in a deploy needs, and where that comes from. This was checked against the gcloud source (SDK 595.0.0), `gcloud iam roles describe` and `gcloud iam list-testable-permissions` on the live service, job and project. Google's API reference doesn't say which permission waiting on an operation checks; `run.operations.get` is the only permission for reading operations, and it's the one named in reports of this failure. Since then the real deployer has used these grants: every push to main from PR #13 (run 49079074427, December 13, 2026) through PR #17 was deployed by it with no permission error. (PR #14's first attempt failed for another reason, described under [Deploy script](#deploy-script).)
 
 | Call | Permission | Granted by |
 |---|---|---|
