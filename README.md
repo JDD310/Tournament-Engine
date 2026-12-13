@@ -106,7 +106,50 @@ cd backend && pytest && ruff check .
 cd frontend && npm test && npm run lint
 ```
 
-Backend tests use in-memory SQLite by default. Set `TEST_DATABASE_URL` to run them against Postgres.
+Backend tests use in-memory SQLite by default. Set `TEST_DATABASE_URL` to run them against Postgres, which also runs the row-lock and snapshot tests that SQLite skips. Always use a separate, throwaway database: the tests drop every table when they finish. pytest refuses to start if `TEST_DATABASE_URL` can reach a database the app is configured with: `DATABASE_URL` from the environment, from `backend/.env`, the repo-root `.env` or the `.env` where pytest runs, or the default `localhost/tournament_engine`. It resolves host, port and database the way libpq does, including query parameters and `PG*` variables. It can't tell that two different host names (or a name and an IP address) are the same server, so don't rely on it alone. The tests also point the app's own `DATABASE_URL` at the test database. For example, with Docker:
+
+```
+docker run -d --rm --name te-test-db -e POSTGRES_PASSWORD=te -p 5433:5432 postgres:17-alpine
+# give it a few seconds to start, then from backend/:
+TEST_DATABASE_URL=postgresql://postgres:te@localhost:5433/postgres pytest --require-postgres
+docker stop te-test-db
+```
+
+`--require-postgres` fails the run if `TEST_DATABASE_URL` isn't Postgres or if any test was skipped.
+
+### Continuous integration
+
+`.github/workflows/tests.yml` runs on every pull request and every push to main, as three jobs:
+
+| Check | What it runs |
+|---|---|
+| Backend (SQLite) | `ruff check .` and `pytest` on Python 3.13 |
+| Backend (Postgres) | `pytest --require-postgres` against a throwaway Postgres 17 service container |
+| Frontend | `npm run lint`, `npm test` and `npm run build` on Node 22 |
+
+The workflow gets no secrets, so it can't reach the production database.
+
+Branch protection on main requires all three checks to pass before a PR can merge. GitHub matches required checks by job name, so renaming a job means updating this setting too. It is enabled on main. A repo admin set it up with this command, which can be rerun to restore or change it:
+
+```
+gh api -X PUT repos/JDD310/Tournament-Engine/branches/main/protection --input - <<'EOF'
+{
+  "required_status_checks": {
+    "strict": true,
+    "checks": [
+      {"context": "Backend (SQLite)", "app_id": 15368},
+      {"context": "Backend (Postgres)", "app_id": 15368},
+      {"context": "Frontend", "app_id": 15368}
+    ]
+  },
+  "enforce_admins": true,
+  "required_pull_request_reviews": null,
+  "restrictions": null
+}
+EOF
+```
+
+`app_id` 15368 is GitHub Actions, so a status posted by another app or by hand doesn't satisfy the checks, though a job with the same name in any workflow would. `strict` makes a PR branch be up to date with main before it merges, and `enforce_admins` applies the rule to admins too, so nobody can merge past a failing check.
 
 ### Docker
 
