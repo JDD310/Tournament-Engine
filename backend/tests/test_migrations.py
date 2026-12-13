@@ -1,10 +1,12 @@
 import io
+from datetime import datetime, timezone
 
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
+import sqlalchemy as sa
 from sqlalchemy import inspect
 
 from app import migrate
@@ -93,6 +95,59 @@ def test_downgrade_from_swiss_thresholds_keeps_completion(engine):
         migrate.upgrade(connection)
         columns = {c["name"] for c in inspect(connection).get_columns("tournaments")}
         assert {"wins_to_advance", "losses_to_eliminate"} <= columns
+
+
+def test_swiss_tournament_survives_a_downgrade_and_upgrade(engine):
+    """Upgrading back to 0005 gives Swiss rows the default thresholds instead
+    of NULLs, which would break every Swiss read."""
+    tournaments = sa.table(
+        "tournaments",
+        sa.column("id", sa.String),
+        sa.column("name", sa.String),
+        sa.column("game", sa.String),
+        sa.column("format", sa.String),
+        sa.column("admin_token_hash", sa.String),
+        sa.column("created_at", sa.DateTime(timezone=True)),
+        sa.column("wins_to_advance", sa.Integer),
+        sa.column("losses_to_eliminate", sa.Integer),
+    )
+    row = {
+        "name": "Cup",
+        "game": "CS2",
+        "admin_token_hash": "x" * 64,
+        "created_at": datetime(2026, 12, 1, tzinfo=timezone.utc),
+    }
+    with engine.begin() as connection:
+        connection.execute(
+            tournaments.insert(),
+            [
+                {
+                    **row,
+                    "id": "swiss1",
+                    "format": "swiss",
+                    "wins_to_advance": 2,
+                    "losses_to_eliminate": 4,
+                },
+                {
+                    **row,
+                    "id": "single1",
+                    "format": "single_elimination",
+                    "wins_to_advance": None,
+                    "losses_to_eliminate": None,
+                },
+            ],
+        )
+        migrate.downgrade(connection, "0004")
+        migrate.upgrade(connection)
+        selected = connection.execute(
+            sa.select(
+                tournaments.c.id,
+                tournaments.c.wins_to_advance,
+                tournaments.c.losses_to_eliminate,
+            )
+        ).all()
+        rows = {tid: (wins, losses) for tid, wins, losses in selected}
+    assert rows == {"swiss1": (3, 3), "single1": (None, None)}
 
 
 def test_offline_sql_for_postgres(monkeypatch):
