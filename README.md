@@ -28,11 +28,11 @@ What works today:
 - **Swiss stages** with configurable win and loss thresholds (default 3 and 3): seeded round 1, same-record pairings in later rounds, rematch avoidance, byes for odd counts, and Advanced/Eliminated status.
 - **Swiss standings** ordered by status, record, Buchholz tiebreaker (the sum of opponents' current wins) and seed, with each team's opponents listed.
 - **Public tournament page** at `/t/<id>`: read-only bracket or Swiss standings, readable on a phone, and a friendly not-found page.
+- **Live updates** (TE-11): the public page follows a Server-Sent Events stream and shows new scores within a few seconds without a refresh, reconnecting by itself if the connection drops. If live updates can't connect, the page still works and says to refresh.
 - **Shared layout** (TE-76): a dark theme, and the same header and footer on every page. The header's Browse, Formats and Join with code links go to short sections on the home page, and Organizer dashboard to a page that explains how to get back to a tournament; the directory, codes and dashboard themselves are not built yet (TE-78, TE-79, TE-80).
 
 Planned but **not built** (moved to a post-submission sprint, see [Jira](https://jdd310.atlassian.net/jira/software/projects/TE/summary)):
 
-- Live updates with Server-Sent Events (TE-11). The public page shows the state when it was loaded; refresh to see new results.
 - Private tournaments and QR-code sharing (TE-12). Every tournament can be viewed by anyone with its link.
 - Best-of-3/5 series (TE-13). Each match is a single reported score.
 
@@ -105,7 +105,7 @@ A Swiss tournament is created with `"format":"swiss"` (optionally `"wins_to_adva
 
 ```text
 Browser ──> Cloud Run: one container
-             ├─ FastAPI  /api/...   routers (tournaments, teams, bracket, matches, swiss, public)
+             ├─ FastAPI  /api/...   routers (tournaments, teams, bracket, matches, swiss, public, live)
              │            └─ bracket.py / swiss.py: pure functions for seeding, byes, pairings, standings
              └─ the built React app, served for every other path
                      │
@@ -122,6 +122,7 @@ More detail, including the API table and data model, is in [Architecture and API
 - **Tournament logic as pure functions.** `bracket.py` and `swiss.py` never touch the database, so seeding, bye and pairing rules are unit tested directly; the routers load rows, call them and save the result.
 - **One change at a time per tournament.** Every request that changes teams or matches first takes a row lock on the tournament (`SELECT ... FOR UPDATE`). The review of PR #4 found that two seeding requests at once could leave duplicate or missing seeds; Postgres-only tests now cover these races, which is why CI also runs on Postgres.
 - **Swiss records are derived, not stored.** Records and standings are recomputed from the matches, so a score correction can't leave a stale record. Pairing is a minimum-cost perfect matching (networkx) that avoids rematches first, then mismatched records. A lone team left in the stage keeps getting byes until it advances; the project owner made that call on PR #10.
+- **Live updates that poll the database, in short streams.** Cloud Run cuts requests at 60 seconds, runs up to two instances, and Neon's pooled connection doesn't support `LISTEN/NOTIFY`, so an in-memory publisher would miss viewers on the other instance. Each SSE stream instead re-reads the public snapshot every 2 seconds, sends it only when its hash changes, and ends after 45 seconds; the browser reconnects with `Last-Event-ID`, so nothing is resent if nothing changed. Streams hold no database connection between reads and are capped at 40 per instance (of its 80 request slots), and the page closes its stream while the tab is hidden. The cost: an open public page keeps a Cloud Run instance busy and the Neon database awake (TE-11).
 - **Migrations once per deploy, not at startup.** Alembic takes no lock, so instances starting together would race; the deploy runs them as a separate Cloud Run job (TE-69, TE-14).
 - **Safe automatic deploys.** A merge to `main` deploys only after the tests pass, starts the new revision with no traffic, and moves traffic only if `/api/health/ready` confirms the database is reachable and at the app's schema version. GitHub signs in to Google Cloud with Workload Identity Federation, so no service account key exists (TE-16).
 

@@ -1,7 +1,7 @@
 # AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
 # in TE-4 (PR #1), TE-69 (PR #2), TE-5 (PR #4), TE-6 (PR #5), TE-9 (PR #6),
-# TE-10 (PR #7), TE-14 (PR #8), TE-7 (PR #10), TE-16 (PR #13). Every commit to
-# it is co-authored by Claude. See "AI Assistance" in README.md.
+# TE-10 (PR #7), TE-14 (PR #8), TE-7 (PR #10), TE-16 (PR #13), TE-11. Every
+# commit to it is co-authored by Claude. See "AI Assistance" in README.md.
 
 import logging
 from pathlib import Path
@@ -17,7 +17,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.config import get_settings
 from app.db import get_db
 from app.migrate import head_revision
-from app.routers import bracket, matches, public, swiss, teams, tournaments
+from app.routers import bracket, live, matches, public, swiss, teams, tournaments
 from app.spa import install_spa
 
 logger = logging.getLogger(__name__)
@@ -76,6 +76,7 @@ app.include_router(bracket.router)
 app.include_router(matches.router)
 app.include_router(swiss.router)
 app.include_router(public.router)
+app.include_router(live.router)
 
 
 def _field_name(error: dict) -> str:

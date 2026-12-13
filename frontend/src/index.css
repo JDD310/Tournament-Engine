@@ -1,8 +1,8 @@
 /*
  * AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
  * in TE-4 (PR #1), TE-5 (PR #4), TE-6 (PR #5), TE-9 (PR #6), TE-10 (PR #7),
- * TE-7 (PR #10), TE-8 (PR #11), TE-76 (PR #15). Every commit to it is co-
- * authored by Claude. See "AI Assistance" in README.md.
+ * TE-7 (PR #10), TE-8 (PR #11), TE-76 (PR #15), TE-11. Every commit to it is
+ * co-authored by Claude. See "AI Assistance" in README.md.
  */
 
 /* Dark theme from the layout canvas (TE-76). theme.test.js checks that each
@@ -609,6 +609,26 @@ button.secondary:disabled {
   background: var(--border);
   border-color: var(--border);
   color: var(--muted);
+}
+
+/* Live-updates state (TE-11), after the status badge. Wraps below it on a
+   narrow screen. */
+.live-indicator {
+  display: inline-block;
+  margin-left: 0.75rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.live-live::before {
+  content: '';
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.4rem;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 0.05em;
 }
 
 fieldset.swiss-thresholds {
