@@ -6,11 +6,13 @@ from pydantic import (
     ConfigDict,
     Field,
     StrictInt,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
 
 from app.models import TEAM_NAME_MAX_LENGTH
+from app.swiss import SwissStatus
 from app.teams import MAX_TEAMS, too_many_teams_message
 
 NAME_MAX_LENGTH = 100
@@ -18,10 +20,20 @@ GAME_MAX_LENGTH = 100
 # Well inside a Postgres INTEGER, and far beyond any real game's score.
 MAX_SCORE = 999_999
 
+# Swiss win/loss thresholds (TE-7). The default is the usual 3 and 3. The cap
+# keeps a stage to at most 2 * 10 - 1 = 19 rounds.
+DEFAULT_SWISS_THRESHOLD = 3
+MIN_SWISS_THRESHOLD = 1
+MAX_SWISS_THRESHOLD = 10
+SWISS_THRESHOLD_LABELS = {
+    "wins_to_advance": "Wins to advance",
+    "losses_to_eliminate": "Losses to eliminate",
+}
+
 
 class TournamentFormat(str, Enum):
-    # Swiss is added in Sprint 2 (TE-7).
     single_elimination = "single_elimination"
+    swiss = "swiss"
 
 
 class TournamentStatus(str, Enum):
@@ -52,6 +64,15 @@ class TournamentCreate(BaseModel):
     name: str = Field(description="Tournament name")
     game: str = Field(description="Game being played")
     format: TournamentFormat
+    # Swiss only; leave out (or null) for other formats. Default 3 for Swiss.
+    wins_to_advance: int | None = Field(
+        default=None,
+        description="Swiss only: wins a team needs to advance (1-10, default 3)",
+    )
+    losses_to_eliminate: int | None = Field(
+        default=None,
+        description="Swiss only: losses that eliminate a team (1-10, default 3)",
+    )
 
     @field_validator("name", mode="before")
     @classmethod
@@ -62,6 +83,35 @@ class TournamentCreate(BaseModel):
     @classmethod
     def validate_game(cls, value: object) -> str:
         return _required_text(value, "Game", GAME_MAX_LENGTH)
+
+    @field_validator("wins_to_advance", "losses_to_eliminate", mode="before")
+    @classmethod
+    def validate_threshold(cls, value: object, info: ValidationInfo) -> int | None:
+        label = SWISS_THRESHOLD_LABELS[info.field_name]
+        if "format" not in info.data:
+            return None  # The format is invalid and already has its own error.
+        if value is None:
+            return None  # Filled in by swiss_defaults for Swiss.
+        if info.data["format"] is not TournamentFormat.swiss:
+            raise ValueError(f"{label} only applies to Swiss tournaments.")
+        # bool is an int subclass in Python, and JSON true/false aren't counts.
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f"{label} must be a whole number.")
+        if not MIN_SWISS_THRESHOLD <= value <= MAX_SWISS_THRESHOLD:
+            raise ValueError(
+                f"{label} must be between {MIN_SWISS_THRESHOLD} and "
+                f"{MAX_SWISS_THRESHOLD}."
+            )
+        return value
+
+    @model_validator(mode="after")
+    def swiss_defaults(self) -> "TournamentCreate":
+        if self.format is TournamentFormat.swiss:
+            if self.wins_to_advance is None:
+                self.wins_to_advance = DEFAULT_SWISS_THRESHOLD
+            if self.losses_to_eliminate is None:
+                self.losses_to_eliminate = DEFAULT_SWISS_THRESHOLD
+        return self
 
 
 class TournamentUpdate(BaseModel):
@@ -88,9 +138,13 @@ class TournamentPublic(BaseModel):
     format: TournamentFormat
     created_at: datetime
     public_path: str
-    # Set when the final is reported: the tournament is Complete.
+    # Set when the tournament is Complete: the final is reported, or every
+    # Swiss team has advanced or been eliminated.
     completed_at: datetime | None = None
     status: TournamentStatus
+    # Swiss only; None for other formats.
+    wins_to_advance: int | None = None
+    losses_to_eliminate: int | None = None
 
 
 class TournamentCreated(TournamentPublic):
@@ -200,12 +254,52 @@ class BracketPublic(BaseModel):
     champion: BracketTeam | None = None
 
 
+class SwissStanding(BaseModel):
+    team: BracketTeam
+    wins: int
+    losses: int
+    # Byes received; each one is already counted in ``wins``.
+    byes: int
+    status: SwissStatus
+
+
+class SwissRound(BaseModel):
+    round: int
+    # Best record first; a bye (team2 None, already won) comes last.
+    matches: list[MatchPublic]
+    # Every match has a result.
+    complete: bool
+
+
+class SwissPublic(BaseModel):
+    """A Swiss stage: its rounds so far and every team's record."""
+
+    # Round 1 has been generated (the team list is then locked).
+    started: bool
+    wins_to_advance: int
+    losses_to_eliminate: int
+    # Round 1 first. Empty until the stage starts.
+    rounds: list[SwissRound]
+    # Advanced teams, then teams still playing, then eliminated teams; within
+    # each, more wins first, then fewer losses, then seed. Tiebreakers: TE-8.
+    standings: list[SwissStanding]
+    # Every team has advanced or been eliminated.
+    complete: bool
+    # The round "generate next round" would create; None once complete.
+    next_round: int | None
+    # Why that round can't be generated yet, or None if it can.
+    next_round_blocked_reason: str | None
+
+
 class TournamentView(BaseModel):
     """Everything the public tournament page shows, read in one go."""
 
     tournament: TournamentPublic
     teams: TeamList
+    # Single elimination. For a Swiss tournament it is never generated.
     bracket: BracketPublic
+    # Swiss tournaments only; None for other formats.
+    swiss: SwissPublic | None = None
 
 
 def _score(value: object, label: str) -> int:
@@ -222,8 +316,8 @@ def _score(value: object, label: str) -> int:
 class ScoreReport(BaseModel):
     """Body for reporting (or correcting) a match's score.
 
-    The team with the higher score wins. Whether a tie is allowed depends on
-    the format, so it is checked by the endpoint, not here.
+    The team with the higher score wins. Ties are refused by the endpoints
+    with a message for the format, not here.
     """
 
     team1_score: int = Field(description="Score of team1", ge=0, le=MAX_SCORE)

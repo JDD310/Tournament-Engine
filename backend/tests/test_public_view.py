@@ -75,7 +75,8 @@ def test_view_has_the_tournament_teams_and_bracket(client, tournament, admin):
 
     body = view(client, tournament)
 
-    assert set(body) == {"tournament", "teams", "bracket"}
+    assert set(body) == {"tournament", "teams", "bracket", "swiss"}
+    assert body["swiss"] is None  # Single elimination.
     assert body["tournament"] == client.get(url(tournament)).json()
     assert body["teams"] == client.get(url(tournament, "/teams")).json()
     assert body["bracket"] == client.get(url(tournament, "/bracket")).json()

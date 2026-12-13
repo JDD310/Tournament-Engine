@@ -2,6 +2,7 @@ from fastapi import APIRouter
 from sqlalchemy.orm import Session
 
 from app.routers.bracket import bracket_response
+from app.routers.swiss import swiss_view
 from app.routers.teams import team_list
 from app.routers.tournaments import DbSession, get_tournament_or_404, to_public
 from app.schemas import TournamentView
@@ -32,7 +33,8 @@ def use_snapshot(db: Session) -> None:
 
 @router.get("/public", response_model=TournamentView)
 def get_public_view(tournament_id: str, db: DbSession) -> TournamentView:
-    """Public, read-only: the tournament, its teams and its bracket.
+    """Public, read-only: the tournament, its teams and its bracket, or for a
+    Swiss tournament its rounds and standings.
 
     What the spectator page loads. Contains nothing an organizer link is
     needed for. A live-updates stream (TE-11) can push this same shape.
@@ -43,4 +45,5 @@ def get_public_view(tournament_id: str, db: DbSession) -> TournamentView:
         tournament=to_public(tournament),
         teams=team_list(db, tournament),
         bracket=bracket_response(db, tournament),
+        swiss=swiss_view(db, tournament),
     )

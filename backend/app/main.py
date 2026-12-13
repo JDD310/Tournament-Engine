@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import get_settings
-from app.routers import bracket, matches, public, teams, tournaments
+from app.routers import bracket, matches, public, swiss, teams, tournaments
 from app.spa import install_spa
 
 FIELD_LABELS = {
@@ -16,6 +16,8 @@ FIELD_LABELS = {
     "team_ids": "Team order",
     "team1_score": "Team 1 score",
     "team2_score": "Team 2 score",
+    "wins_to_advance": "Wins to advance",
+    "losses_to_eliminate": "Losses to eliminate",
 }
 
 
@@ -58,6 +60,7 @@ app.include_router(tournaments.router)
 app.include_router(teams.router)
 app.include_router(bracket.router)
 app.include_router(matches.router)
+app.include_router(swiss.router)
 app.include_router(public.router)
 
 
@@ -81,7 +84,7 @@ def _friendly_message(error: dict, field: str) -> str:
     if error["type"] == "missing":
         return f"{label} is required."
     if error["type"] == "enum" and field == "format":
-        return "Format must be single_elimination."
+        return "Format must be single_elimination or swiss."
     message = error["msg"]
     # Messages raised by our own validators come through as "Value error, ...".
     return message.removeprefix("Value error, ")

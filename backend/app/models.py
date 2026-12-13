@@ -36,15 +36,21 @@ class Tournament(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
-    # Set by bracket generation (TE-6). Once true, the team list is locked.
+    # Set by bracket generation (TE-6), or by generating round 1 of a Swiss
+    # stage (TE-7). Once true, the team list is locked.
     bracket_generated: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false()
     )
-    # Set when the final is reported (TE-9): the tournament is Complete and the
-    # final's winner is the champion. NULL while the tournament is running.
+    # Set when the tournament is Complete: the final is reported (TE-9), or
+    # every Swiss team has advanced or been eliminated (TE-7). NULL while it
+    # is running.
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Swiss only (TE-7), NULL for other formats: a team that reaches this many
+    # wins has Advanced, and one that reaches this many losses is Eliminated.
+    wins_to_advance: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    losses_to_eliminate: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class Team(Base):
@@ -70,7 +76,12 @@ class Team(Base):
 
 
 class Match(Base):
-    """One match of a single-elimination bracket (TE-6).
+    """One match of a single-elimination bracket (TE-6) or a Swiss stage (TE-7).
+
+    A Swiss match uses the same columns without the bracket links: ``round``
+    is the Swiss round, ``next_match_id`` and ``next_slot`` are always NULL,
+    and a bye (``is_bye``, no ``team2``) is created already won by ``team1``.
+    The rest of this docstring describes the bracket.
 
     Rounds are numbered from 1 (the first round) to the final; ``position`` is
     the match's 0-based place in its round, top to bottom. Every match except

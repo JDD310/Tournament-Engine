@@ -84,6 +84,17 @@ def test_downgrade_from_scores_keeps_matches(engine):
         }
 
 
+def test_downgrade_from_swiss_thresholds_keeps_completion(engine):
+    with engine.begin() as connection:
+        migrate.downgrade(connection, "0004")
+        columns = {c["name"] for c in inspect(connection).get_columns("tournaments")}
+        assert {"wins_to_advance", "losses_to_eliminate"}.isdisjoint(columns)
+        assert "completed_at" in columns
+        migrate.upgrade(connection)
+        columns = {c["name"] for c in inspect(connection).get_columns("tournaments")}
+        assert {"wins_to_advance", "losses_to_eliminate"} <= columns
+
+
 def test_offline_sql_for_postgres(monkeypatch):
     """Render the Postgres DDL without needing a database."""
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:pw@localhost/te")
@@ -116,6 +127,8 @@ def test_offline_sql_for_postgres(monkeypatch):
         "ALTER TABLE tournaments ADD COLUMN completed_at TIMESTAMP WITH TIME ZONE"
         in sql
     )
+    assert "ALTER TABLE tournaments ADD COLUMN wins_to_advance INTEGER" in sql
+    assert "ALTER TABLE tournaments ADD COLUMN losses_to_eliminate INTEGER" in sql
 
 
 def test_app_startup_does_not_create_tables(monkeypatch):

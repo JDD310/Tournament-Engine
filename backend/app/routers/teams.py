@@ -10,7 +10,7 @@ from app.routers.tournaments import (
     get_tournament_or_404,
     require_admin,
 )
-from app.schemas import TeamList, TeamName, TeamPublic, TeamSeeding
+from app.schemas import TeamList, TeamName, TeamPublic, TeamSeeding, TournamentFormat
 from app.teams import (
     MAX_TEAMS,
     renumber_seeds,
@@ -20,6 +20,9 @@ from app.teams import (
 )
 
 TEAMS_LOCKED = "The bracket has been generated, so the teams can no longer be changed."
+SWISS_TEAMS_LOCKED = (
+    "The Swiss stage has started, so the teams can no longer be changed."
+)
 
 router = APIRouter(prefix="/api/tournaments/{tournament_id}/teams", tags=["teams"])
 
@@ -48,7 +51,10 @@ def require_editable(db: Session, tournament_id: str, token: str | None) -> Tour
     """
     tournament = require_admin(db, tournament_id, token, lock=True)
     if tournament.bracket_generated:
-        raise HTTPException(status.HTTP_409_CONFLICT, TEAMS_LOCKED)
+        swiss = tournament.format == TournamentFormat.swiss.value
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, SWISS_TEAMS_LOCKED if swiss else TEAMS_LOCKED
+        )
     return tournament
 
 
