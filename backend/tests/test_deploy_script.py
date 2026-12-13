@@ -84,11 +84,21 @@ if positional[:2] == ["run", "jobs"]:
 assert positional[:2] in (["run", "services"], ["run", "deploy"]), args
 
 if positional[:3] == ["run", "services", "list"]:
-    if svc["exists"]:
-        print(svc["name"])
-    sys.exit(0)
+    # The CI deployer has no project-level role, so it can't list services.
+    sys.exit("ERROR: (gcloud.run.services.list) PERMISSION_DENIED")
 
 if positional[:3] == ["run", "services", "describe"]:
+    if state.get("describe_denied"):
+        sys.exit(
+            "ERROR: (gcloud.run.services.describe) PERMISSION_DENIED: Permission "
+            "'run.services.get' denied on resource"
+        )
+    if not svc["exists"]:
+        # gcloud's real message (checked against a missing service).
+        sys.exit(
+            "ERROR: (gcloud.run.services.describe) Cannot find service [%s]"
+            % positional[3]
+        )
     print(json.dumps({
         "spec": {"traffic": svc["traffic"]},
         "status": {
@@ -433,7 +443,22 @@ def test_ci_refuses_to_create_the_service(deploy):
     assert result.returncode == 1
     assert "doesn't exist" in result.stderr
     assert not state["service"]["exists"]
-    assert "run deploy" not in " ".join(gcloud_steps(commands))
+    # Stopped before building, migrating or deploying anything.
+    assert gcloud_steps(commands) == []
+    assert not [c for c in commands if c[0] == "docker"]
+
+
+def test_stops_before_changing_anything_if_it_cannot_read_the_service(deploy):
+    result, state, commands = deploy(
+        live_service(describe_denied=True), "--run", REQUIRE_EXISTING_SERVICE="1"
+    )
+
+    assert result.returncode == 1
+    assert "PERMISSION_DENIED" in result.stderr
+    assert "Nothing was changed" in result.stderr
+    assert gcloud_steps(commands) == []
+    assert not [c for c in commands if c[0] == "docker"]
+    assert serving(state) == {"tournament-engine-00001": 100}
 
 
 def test_a_first_deploy_by_hand_creates_a_public_service(deploy):

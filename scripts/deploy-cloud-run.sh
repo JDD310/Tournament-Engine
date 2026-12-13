@@ -139,6 +139,27 @@ check_ready() {
     return 1
 }
 
+# Before changing anything: does the service exist? describe rather than
+# list, because the CI deployer's role is on the service, not the project, so
+# it can't list services. Only gcloud's not-found message means "doesn't
+# exist"; any other error (no permission, wrong project) stops here.
+if [ "$EXECUTE" = 1 ]; then
+    if describe_error=$(gcloud run services describe "$SERVICE" "${WHERE[@]}" --format='value(metadata.name)' 2>&1 >/dev/null); then
+        service_exists=1
+    elif grep -qF "Cannot find service [$SERVICE]" <<<"$describe_error"; then
+        service_exists=0
+    else
+        printf '%s\n' "$describe_error" >&2
+        fail "couldn't read service $SERVICE in $PROJECT_ID/$REGION (see the error above). Nothing was changed."
+    fi
+else
+    echo "# (assuming the service exists; a first deploy is a plain public deploy)"
+    service_exists=1
+fi
+if [ "$service_exists" = 0 ] && [ "$REQUIRE_EXISTING_SERVICE" = 1 ]; then
+    fail "service $SERVICE doesn't exist in $PROJECT_ID/$REGION. Create it once by hand (docs/deploy.md, step 7). Nothing was changed."
+fi
+
 # Step 4: build for Cloud Run's platform (needed on Apple Silicon) and push.
 run docker build --platform linux/amd64 -t "$IMAGE" .
 run docker push "$IMAGE"
@@ -169,22 +190,7 @@ DEPLOY_FLAGS=(
     --cpu-throttling
 )
 
-if [ "$EXECUTE" = 1 ]; then
-    existing=$(gcloud run services list "${WHERE[@]}" --format='value(metadata.name)')
-    if grep -qx -- "$SERVICE" <<<"$existing"; then
-        service_exists=1
-    else
-        service_exists=0
-    fi
-else
-    echo "# (assuming the service exists; a first deploy is a plain public deploy)"
-    service_exists=1
-fi
-
 if [ "$service_exists" = 0 ]; then
-    if [ "$REQUIRE_EXISTING_SERVICE" = 1 ]; then
-        fail "service $SERVICE doesn't exist in $PROJECT_ID/$REGION. Create it once by hand (docs/deploy.md, step 7)."
-    fi
     run gcloud run deploy "$SERVICE" "${DEPLOY_FLAGS[@]}" --allow-unauthenticated ||
         fail "the first revision of $SERVICE didn't start."
     service_url=$(describe_service | jq -r '.status.url')
