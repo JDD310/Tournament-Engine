@@ -42,7 +42,7 @@ def test_not_ready_when_a_migration_has_not_run(client, engine):
     assert response.status_code == 503
     assert response.json() == {
         "status": "unavailable",
-        "detail": "The database schema is not up to date.",
+        "detail": "The database schema does not match this version of the app.",
     }
 
 
@@ -53,7 +53,10 @@ def test_not_ready_when_no_migration_has_run(client, engine):
     response = client.get("/api/health/ready")
 
     assert response.status_code == 503
-    assert response.json()["detail"] == "The database schema is not up to date."
+    assert (
+        response.json()["detail"]
+        == "The database schema does not match this version of the app."
+    )
 
 
 def test_not_ready_when_the_database_is_unreachable(client, tmp_path):
