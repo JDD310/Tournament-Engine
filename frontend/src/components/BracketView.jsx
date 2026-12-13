@@ -1,3 +1,7 @@
+// AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+// in TE-6 (PR #5), TE-9 (PR #6), TE-10 (PR #7), TE-7 (PR #10). Every commit to
+// it is co-authored by Claude. See "AI Assistance" in README.md.
+
 // Single-elimination bracket: one column per round, left to right (first
 // round to final), with reported scores and, once the final is reported, the
 // champion. Used by the public page and the management page.

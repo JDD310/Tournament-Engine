@@ -1,3 +1,7 @@
+// AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+// in TE-4 (PR #1), TE-6 (PR #5), TE-10 (PR #7), TE-7 (PR #10). Every commit to
+// it is co-authored by Claude. See "AI Assistance" in README.md.
+
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { ApiError, FORMAT_LABELS, getPublicView, STATUS_LABELS } from '../api.js'

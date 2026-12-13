@@ -1,3 +1,7 @@
+# AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+# in TE-10 (PR #7), TE-7 (PR #10). Every commit to it is co-authored by
+# Claude. See "AI Assistance" in README.md.
+
 """The public, read-only tournament view (TE-10: TE-41)."""
 
 import json

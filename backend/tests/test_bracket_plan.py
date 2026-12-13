@@ -1,3 +1,7 @@
+# AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+# in TE-6 (PR #5). Every commit to it is co-authored by Claude. See "AI
+# Assistance" in README.md.
+
 """Unit tests for single-elimination bracket planning (TE-25, TE-27).
 
 Entrants are plain seed numbers here (entrant ``s`` is seed ``s``), so each

@@ -1,3 +1,7 @@
+# AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+# in TE-6 (PR #5). Every commit to it is co-authored by Claude. See "AI
+# Assistance" in README.md.
+
 """Bracket generation is serialized with team changes by the tournament lock.
 
 Generation takes ``lock_tournament`` before it reads the teams or

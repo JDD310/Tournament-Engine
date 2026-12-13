@@ -1,3 +1,7 @@
+// AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+// in TE-10 (PR #7). Every commit to it is co-authored by Claude. See "AI
+// Assistance" in README.md.
+
 import { Link } from 'react-router-dom'
 
 // Shown for unknown paths and for tournaments the API doesn't know. It says

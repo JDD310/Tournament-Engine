@@ -1,3 +1,7 @@
+# AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+# in TE-7 (PR #10), TE-8 (PR #11). Every commit to it is co-authored by
+# Claude. See "AI Assistance" in README.md.
+
 """Swiss stage API (TE-7: TE-30, TE-31, TE-33; TE-8: TE-34).
 
 The pairing rules themselves are tested in ``test_swiss_pairing.py``; these

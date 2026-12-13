@@ -1,3 +1,8 @@
+// AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+// in TE-6 (PR #5), TE-9 (PR #6), TE-10 (PR #7), TE-7 (PR #10), TE-8 (PR #11).
+// Every commit to it is co-authored by Claude. See "AI Assistance" in
+// README.md.
+
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'

@@ -1,59 +1,193 @@
 # Tournament Engine
 
-Tournament Engine is a web app for creating and running bracket tournaments. Organizers of esports and community events usually track brackets in spreadsheets or on paper, which gets messy fast, especially with Swiss stages where pairings depend on every team's record. Tournament Engine handles the bookkeeping so the organizer can focus on running the event, and gives players and spectators a live public page to follow results.
+Tournament Engine is a web app for creating and running bracket tournaments. Organizers of esports and community events usually track brackets in spreadsheets or on paper, which gets messy fast, especially with Swiss stages where pairings depend on every team's record. Tournament Engine does the bookkeeping: it seeds the bracket, pairs each Swiss round, advances winners when scores are reported, and gives players and spectators a public page to follow results.
 
-> **Status:** Planning stage (Unit 11). This README describes the planned app and will be updated as features are built.
+**Live app:** https://tournament-engine-918541252491.us-east4.run.app (Google Cloud Run; the database is on Neon's free plan and can take a few seconds to wake up on the first request)
 
-## Planned Features
+Final project for Modern Technologies. Every merge to `main` deploys to the live app automatically.
 
-- **Single-elimination brackets** with automatic seeding placement and byes
-- **Swiss stages** with record-based pairings, rematch avoidance, and Buchholz tiebreakers
-- **Score reporting** that automatically advances winners
-- **Live public tournament page** that updates as results come in (Server-Sent Events)
-- **Public or private tournaments**, shareable with a link or QR code
-- **Best-of-1/3/5 series** support
+<!--
+Screenshots (to add): save PNGs in docs/screenshots/ with these names, then
+delete this comment's first and last lines so the image links below render.
 
-Organizers manage a tournament through a private admin link, so no account is needed to run an event.
+![Create a tournament](docs/screenshots/create.png)
+![Organizer page: teams and seeding](docs/screenshots/manage-teams.png)
+![Single-elimination bracket with scores](docs/screenshots/bracket.png)
+![Swiss stage standings](docs/screenshots/swiss-standings.png)
+![Public tournament page on a phone](docs/screenshots/public-phone.png)
+-->
+
+## Features
+
+What works today:
+
+- **Create a tournament** with a name, game and format (single elimination or Swiss). No account needed: you get a private organizer link.
+- **Teams and seeding:** add, rename, remove and reorder up to 256 teams. Names must be unique (ignoring case and spaces). The team list locks once the bracket or Swiss stage starts.
+- **Single-elimination brackets** with standard seeding (1v8, 4v5, 2v7, 3v6 for 8 teams) and automatic byes for the top seeds when the team count isn't a power of two.
+- **Score reporting** that advances the winner into the next match and crowns a champion after the final. A score can be corrected, and the winner changed, as long as the next match hasn't been played.
+- **Swiss stages** with configurable win and loss thresholds (default 3 and 3): seeded round 1, same-record pairings in later rounds, rematch avoidance, byes for odd counts, and Advanced/Eliminated status.
+- **Swiss standings** ordered by status, record, Buchholz tiebreaker (the sum of opponents' current wins) and seed, with each team's opponents listed.
+- **Public tournament page** at `/t/<id>`: read-only bracket or Swiss standings, readable on a phone, and a friendly not-found page.
+
+Planned but **not built** (moved to a post-submission sprint, see [Jira](https://jdd310.atlassian.net/jira/software/projects/TE/summary)):
+
+- Live updates with Server-Sent Events (TE-11). The public page shows the state when it was loaded; refresh to see new results.
+- Private tournaments and QR-code sharing (TE-12). Every tournament can be viewed by anyone with its link.
+- Best-of-3/5 series (TE-13). Each match is a single reported score.
+
+## Using the app
+
+1. Open the [live app](https://tournament-engine-918541252491.us-east4.run.app) (or http://localhost:8080 when running with Docker) and create a tournament. Pick **Single elimination** or **Swiss**; Swiss also asks how many wins advance a team and how many losses eliminate it.
+2. You land on the **organizer page**. Bookmark it: its URL holds your private organizer token after the `#`, and it's the only way to manage the tournament. Anyone with this link can manage the tournament.
+3. Add at least two teams, and use **Up** and **Down** to set the seeds.
+4. Click **Generate Bracket** (or **Start Swiss stage**). The team list is now locked.
+5. Enter each match's score as it finishes. In single elimination the winner moves on automatically. In Swiss, once every match in a round has a result, generate the next round; the stage ends when every team has advanced or been eliminated.
+6. Share the **public link** (`/t/<id>`, shown on the organizer page) with players and spectators.
+
+### Using the API
+
+The same actions are available as a JSON API, documented interactively at `/docs` (for example http://localhost:8080/docs). Write requests need the organizer token in an `X-Admin-Token` header. These commands were run against the Docker setup below, in a macOS/Linux shell (on Windows, use WSL or Git Bash).
+
+Create a tournament and keep its id and organizer token:
+
+```
+RESPONSE=$(curl -s -X POST http://localhost:8080/api/tournaments -H 'Content-Type: application/json' -d '{"name":"Friday Night Cup","game":"Rocket League","format":"single_elimination"}')
+echo "$RESPONSE"
+TID=$(echo "$RESPONSE" | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
+TOKEN=$(echo "$RESPONSE" | python3 -c 'import json, sys; print(json.load(sys.stdin)["admin_token"])')
+```
+
+The response includes the public path and the organizer link:
+
+```json
+{"id": "mTwc2xJF", "name": "Friday Night Cup", "game": "Rocket League", "format": "single_elimination",
+ "public_path": "/t/mTwc2xJF", "status": "setting_up",
+ "admin_token": "-A37SqeVT0xL6I0Hl0XpqU2MDIkQNYxrsVaywc1AlyU",
+ "admin_path": "/t/mTwc2xJF/manage#token=-A37SqeVT0xL6I0Hl0XpqU2MDIkQNYxrsVaywc1AlyU", "...": "..."}
+```
+
+Add three teams and generate the bracket. With three teams the bracket has four slots, so the top seed (Alpha) gets a bye and Bravo plays Charlie:
+
+```
+for TEAM in Alpha Bravo Charlie; do curl -s -X POST http://localhost:8080/api/tournaments/$TID/teams -H "X-Admin-Token: $TOKEN" -H 'Content-Type: application/json' -d "{\"name\":\"$TEAM\"}"; echo; done
+curl -s -X POST http://localhost:8080/api/tournaments/$TID/bracket -H "X-Admin-Token: $TOKEN"
+```
+
+Report Bravo 3, Charlie 1, using the match id from the bracket response (2 in a fresh database). Bravo moves into the final against Alpha:
+
+```
+curl -s -X PUT http://localhost:8080/api/tournaments/$TID/matches/2/score -H "X-Admin-Token: $TOKEN" -H 'Content-Type: application/json' -d '{"team1_score":3,"team2_score":1}'
+```
+
+Read what the public page shows (tournament, teams, bracket and Swiss stage in one response). The same request without a token, or with a wrong one, on a write endpoint gets a 403:
+
+```
+curl -s http://localhost:8080/api/tournaments/$TID/public
+```
+
+A Swiss tournament is created with `"format":"swiss"` (optionally `"wins_to_advance"` and `"losses_to_eliminate"`, 1 to 10), and each round is generated with `POST /api/tournaments/<id>/swiss/rounds` and the body `{"round": 1}`, `{"round": 2}` and so on.
 
 ## Technology Stack
 
 | Layer | Technology |
 |---|---|
-| Frontend | React (JavaScript) |
-| Backend | Python, FastAPI |
-| Database | PostgreSQL (hosted on Neon free plan) |
-| Live updates | Server-Sent Events (SSE) |
-| Containerization | Docker |
-| CI/CD | GitHub Actions |
-| Hosting | Google Cloud Run (via Artifact Registry) |
-| Project management | Jira + Confluence |
-| AI tools (development only) | GitHub Copilot, Claude Code |
+| Frontend | React 19 (JavaScript), React Router, Vite; tests with Vitest and Testing Library; lint with oxlint |
+| Backend | Python, FastAPI, Pydantic, SQLAlchemy 2, Alembic migrations, networkx (Swiss pairing) |
+| Database | PostgreSQL 18 on Neon's free plan (SQLite in memory for the default test run) |
+| Containerization | Docker: one multi-stage image (Node 22 builds the frontend, Python 3.13 slim serves everything) |
+| CI/CD | GitHub Actions: tests on every PR and push to main, then deploy on main |
+| Hosting | Google Cloud Run, images in Artifact Registry, secrets in Secret Manager |
+| Project management | Jira (epics, stories, sprints) and Confluence |
+| AI tools (development only) | Claude Code. GitHub Copilot was planned but barely used. See [AI Assistance](#ai-assistance). |
 
-### Why these choices
+## Architecture
 
-- **FastAPI** handles async streaming well, which SSE needs, and it generates API docs automatically.
-- **PostgreSQL** fits the data: matches reference teams and feed winners into later matches, and Swiss standings are aggregate queries that SQL handles well.
-- **Neon** has a permanent free plan, and its compute scales to zero when idle and wakes back up on the next request, so the demo link keeps working without paying for an always-on database.
-- **Cloud Run** runs the Docker container directly and has a free tier.
+```text
+Browser ──> Cloud Run: one container
+             ├─ FastAPI  /api/...   routers (tournaments, teams, bracket, matches, swiss, public)
+             │            └─ bracket.py / swiss.py: pure functions for seeding, byes, pairings, standings
+             └─ the built React app, served for every other path
+                     │
+                     └──> PostgreSQL on Neon (tables: tournaments, teams, matches)
+```
 
-## Planned Project Structure
+More detail, including the API table and data model, is in [Architecture and API Notes](https://jdd310.atlassian.net/wiki/spaces/TE/pages/5865474) on Confluence. Every decision with where it was made is in [Development Decisions](https://jdd310.atlassian.net/wiki/spaces/TE/pages/5898241).
+
+### Key decisions and why
+
+- **No accounts; a private organizer link.** Keeps login out of the project so the time goes into the bracket and Swiss logic. The link holds a random token; only its SHA-256 hash is stored, and it's compared in constant time. The token sits in the URL fragment (`#token=`), which browsers never send to the server, so it stays out of request logs (TE-70, raised in the review of PR #1).
+- **One container for the API and the frontend.** FastAPI serves the built React files, so there's one Cloud Run service, one origin and no CORS setup.
+- **PostgreSQL.** The data is relational: teams belong to tournaments, and each elimination match points at the match its winner moves into. Neon was chosen over Supabase because Neon's free plan scales to zero and wakes on the next request instead of pausing after a week, so a demo link keeps working.
+- **Tournament logic as pure functions.** `bracket.py` and `swiss.py` never touch the database, so seeding, bye and pairing rules are unit tested directly; the routers load rows, call them and save the result.
+- **One change at a time per tournament.** Every request that changes teams or matches first takes a row lock on the tournament (`SELECT ... FOR UPDATE`). The review of PR #4 found that two seeding requests at once could leave duplicate or missing seeds; Postgres-only tests now cover these races, which is why CI also runs on Postgres.
+- **Swiss records are derived, not stored.** Records and standings are recomputed from the matches, so a score correction can't leave a stale record. Pairing is a minimum-cost perfect matching (networkx) that avoids rematches first, then mismatched records. A lone team left in the stage keeps getting byes until it advances; the project owner made that call on PR #10.
+- **Migrations once per deploy, not at startup.** Alembic takes no lock, so instances starting together would race; the deploy runs them as a separate Cloud Run job (TE-69, TE-14).
+- **Safe automatic deploys.** A merge to `main` deploys only after the tests pass, starts the new revision with no traffic, and moves traffic only if `/api/health/ready` confirms the database is reachable and at the app's schema version. GitHub signs in to Google Cloud with Workload Identity Federation, so no service account key exists (TE-16).
+
+## Project Structure
 
 ```text
 Tournament-Engine/
-├── backend/          # FastAPI app, bracket + Swiss logic, tests
-├── frontend/         # React app
-├── docs/             # Deploy runbook (docs/deploy.md)
-├── scripts/          # Deploy helper (scripts/deploy-cloud-run.sh)
-├── .github/workflows # CI/CD pipelines
-├── Dockerfile        # Frontend build + Python runtime in one image
+├── backend/
+│   ├── app/              # FastAPI app: main.py, routers/, models.py, schemas.py, bracket.py, swiss.py
+│   ├── migrations/       # Alembic migrations 0001 to 0005
+│   └── tests/            # pytest suite (SQLite by default, Postgres with TEST_DATABASE_URL)
+├── frontend/
+│   └── src/              # React pages, components and their Vitest tests
+├── docs/deploy.md        # Cloud Run runbook
+├── scripts/              # deploy-cloud-run.sh
+├── .github/workflows/    # tests.yml: CI and deploy
+├── Dockerfile            # Frontend build + Python runtime in one image
+├── neon.ts               # Neon project config (not needed to run the app)
 └── README.md
 ```
 
 ## Getting Started
 
+### Quick start with Docker (macOS, Windows or Linux)
+
+Needs only Docker (Docker Desktop on macOS and Windows, Docker Engine on Linux) and git. This runs the app and a throwaway Postgres in containers on a private Docker network, so nothing else is installed and no host networking differs between operating systems. The commands are the same in bash, zsh and PowerShell.
+
+```
+git clone https://github.com/JDD310/Tournament-Engine.git
+cd Tournament-Engine
+docker build -t tournament-engine .
+docker network create te-net
+docker run -d --name te-db --network te-net -e POSTGRES_PASSWORD=te postgres:18-alpine
+```
+
+Give Postgres a few seconds to start, then run the app. `MIGRATE_ON_START=true` creates the tables before the server starts:
+
+```
+docker run --rm -p 8080:8080 --network te-net -e DATABASE_URL=postgresql://postgres:te@te-db:5432/postgres -e MIGRATE_ON_START=true tournament-engine
+```
+
+Open http://localhost:8080. Stop the app with Ctrl+C, then clean up:
+
+```
+docker rm -f te-db
+docker network rm te-net
+```
+
+If the app exits with a connection error right away, Postgres wasn't ready yet; run the same command again.
+
+The image is built from multi-architecture base images (`node:22-alpine`, `python:3.13-slim`), so it builds natively on Intel/AMD and on ARM machines such as Apple Silicon. CI and Cloud Run build and run it on Linux x86-64.
+
+### Docker with your own database
+
+The `Dockerfile` builds one image: a Node stage builds the React app, then a slim Python 3.13 image serves the API and the built frontend together on port `$PORT` (default 8080), as a non-root user.
+
+1. Clone the repo: `git clone https://github.com/JDD310/Tournament-Engine.git`
+2. Copy the environment file and add a Postgres connection string: `cp .env.example .env` (PowerShell: `Copy-Item .env.example .env`). A Neon URL works as-is. Inside the container `localhost` is the container itself, so for a database on your own machine use `host.docker.internal`: Docker Desktop (macOS, Windows) provides it, and on Linux add `--add-host=host.docker.internal:host-gateway` to the `docker run` command. Don't put quotes around values; `--env-file` keeps them literally.
+3. Build and run: `docker build -t tournament-engine .` then `docker run -p 8080:8080 --env-file .env tournament-engine`
+
+The app is then at http://localhost:8080. With `MIGRATE_ON_START=true` (the `.env.example` default) the container runs the migrations before starting, which is fine for a single local container. To run them on their own instead: `docker run --rm --env-file .env tournament-engine python -m app.migrate`.
+
+The image never contains secrets: `DATABASE_URL` comes only from the environment, and the container refuses to start without it.
+
 ### Local development
 
-Requires Python 3.12+, Node 20+, and a Postgres database (a local one or a free Neon project).
+Requires Python 3.12 or 3.13 (CI and the image use 3.13; the pinned psycopg has no wheel for some newer versions, see TE-71), Node 20+, and a Postgres database (a local one, the Docker one above with `-p 5432:5432` added, or a free Neon project).
 
 **Backend** (FastAPI, runs on port 8000):
 
@@ -63,6 +197,8 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 cp ../.env.example .env
 ```
+
+On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1` and copy with `Copy-Item ..\.env.example .env`.
 
 Set `DATABASE_URL` in `backend/.env`, then create or update the database schema and start the server:
 
@@ -106,9 +242,19 @@ The 7-day expiry in `neon.ts` applies to branches created through this config, s
 
 ### Tests and linting
 
+From `backend/`:
+
 ```
-cd backend && pytest && ruff check .
-cd frontend && npm test && npm run lint
+pytest
+ruff check .
+```
+
+From `frontend/`:
+
+```
+npm test
+npm run lint
+npm run build
 ```
 
 Backend tests use in-memory SQLite by default. Set `TEST_DATABASE_URL` to run them against Postgres, which also runs the row-lock and snapshot tests that SQLite skips. Always use a separate, throwaway database: the tests drop every table when they finish. pytest refuses to start if `TEST_DATABASE_URL` can reach a database the app is configured with: `DATABASE_URL` from the environment, from `backend/.env`, the repo-root `.env` or the `.env` where pytest runs, or the default `localhost/tournament_engine`. It resolves host, port and database the way libpq does, including query parameters and `PG*` variables, and treats `localhost`, `127.0.0.1`, `::1`, `0.0.0.0` and `host.docker.internal` as the same machine. Beyond those it can't tell that two different host names (or a name and an IP address) are the same server, so don't rely on it alone. The tests also point the app's own `DATABASE_URL` at the test database. For example, with Docker:
@@ -125,6 +271,8 @@ docker stop te-test-db
 ```
 
 `--require-postgres` fails the run if `TEST_DATABASE_URL` isn't Postgres or if any test was skipped.
+
+On `main` at the time of writing: backend 943 passed and 20 skipped on SQLite, 963 passed on Postgres 18; frontend 130 passed.
 
 ### Continuous integration
 
@@ -162,43 +310,79 @@ EOF
 
 `app_id` 15368 is GitHub Actions, so a status posted by another app or by hand doesn't satisfy the checks, though a job with the same name in any workflow would. `strict` makes a PR branch be up to date with main before it merges, and `enforce_admins` applies the rule to admins too, so nobody can merge past a failing check.
 
-### Docker
-
-The `Dockerfile` builds one image: a Node stage builds the React app, then a slim Python 3.13 image serves the API and the built frontend together on port `$PORT` (default 8080), as a non-root user.
-
-1. Clone the repo: `git clone https://github.com/JDD310/Tournament-Engine.git`
-2. Copy the environment file and add a Postgres connection string: `cp .env.example .env`. Inside the container `localhost` is the container itself, so for a database on your machine use `host.docker.internal` (Docker Desktop); a Neon URL works as-is. Don't put quotes around values; `--env-file` keeps them literally.
-3. Build and run: `docker build -t tournament-engine .` then `docker run -p 8080:8080 --env-file .env tournament-engine`
-
-The app is then at http://localhost:8080. With `MIGRATE_ON_START=true` (the `.env.example` default) the container runs the migrations before starting, which is fine for a single local container. To run them on their own instead: `docker run --rm --env-file .env tournament-engine python -m app.migrate`.
-
-The image never contains secrets: `DATABASE_URL` comes only from the environment, and the container refuses to start without it.
-
 ### Deploying
 
-The app runs on Google Cloud Run with the database on Neon. [docs/deploy.md](docs/deploy.md) is the step-by-step runbook (project setup, Artifact Registry, Secret Manager, migrations, deploy, verification and free-tier notes), and `scripts/deploy-cloud-run.sh` automates the repeat deploys. Once set up, every merge to main deploys automatically (see [Continuous integration](#continuous-integration)).
+The app runs on Google Cloud Run with the database on Neon. [docs/deploy.md](docs/deploy.md) is the step-by-step runbook (project setup, Artifact Registry, Secret Manager, migrations, deploy, verification and free-tier notes), and `scripts/deploy-cloud-run.sh` automates the repeat deploys. Since December 13, 2026 every merge to main deploys automatically (see [Continuous integration](#continuous-integration)).
+
+## Git Workflow
+
+- **One Jira ticket, one branch, one pull request.** Branches are named after the ticket, such as `TE-7-swiss-stage-pairings`, and cut from `main`. All 13 PRs ([list](https://github.com/JDD310/Tournament-Engine/pulls?q=is%3Apr)) were squash-merged, so `main` has one commit per ticket.
+- **Commit messages say what and why.** The subject names the ticket and the change (`TE-16: Address review feedback - check the service with describe, before any change`), and the body gives the reason. Example: 590e15d explains that the deploy account can no longer list services, so the script checks the one service with `describe`.
+- **Code review on every PR.** Each PR description maps the ticket's acceptance criteria to the change and lists how it was tested. A reviewer posts inline comments tagged blocking, suggestion or question with a verdict; every comment gets a reply naming the commit that fixed it, and the reviewer checks again. For example, [PR #4](https://github.com/JDD310/Tournament-Engine/pull/4) (a blocking race condition), [PR #10](https://github.com/JDD310/Tournament-Engine/pull/10) (two blocking pairing and layout issues, four fix commits) and [PR #13](https://github.com/JDD310/Tournament-Engine/pull/13) (three review rounds). The reviews were done by Claude Code, see below.
+- **Protected `main`.** Since PR #12, `main` only accepts merges whose three CI checks pass on an up-to-date branch, for admins too. Merging is the project owner's decision, and a merge deploys to production.
 
 ## Project Management
 
-- **Jira:** [Tournament-Engine board](https://jdd310.atlassian.net/jira/software/projects/TE/summary) (epics, user stories, and sprints)
-- **Confluence:** [Project Overview](https://jdd310.atlassian.net/wiki/spaces/TE) (proposal, tech decisions, and reasoning)
+- **Jira:** [Tournament-Engine board](https://jdd310.atlassian.net/jira/software/projects/TE/summary): three epics, user stories with acceptance criteria, subtasks and sprints.
+- **Confluence** (space TE):
+  - [Project Overview](https://jdd310.atlassian.net/wiki/spaces/TE/overview): the proposal, technology choices and alternatives
+  - [Architecture and API Notes](https://jdd310.atlassian.net/wiki/spaces/TE/pages/5865474)
+  - [Development Decisions](https://jdd310.atlassian.net/wiki/spaces/TE/pages/5898241)
+  - [Progress Log](https://jdd310.atlassian.net/wiki/spaces/TE/pages/5931009)
+  - [AI Tool Evaluation](https://jdd310.atlassian.net/wiki/spaces/TE/pages/5799938)
+  - [Retrospectives](https://jdd310.atlassian.net/wiki/spaces/TE/pages/5996545): one per sprint plus the project retrospective
 
-| Sprint | Dates | Goal |
-|---|---|---|
-| Sprint 1: MVP Core | Nov 14 – Nov 22 | Single-elimination tournament working end to end, first deploy to Cloud Run |
-| Sprint 2: Swiss & Production Ready | Nov 23 – Dec 6 | Swiss pairings and standings, automated tests, automatic deployment |
-| Sprint 3: Polish & Launch | Dec 7 – Dec 13 | Live updates, sharing/QR codes, series play, final documentation |
+| Sprint | Planned dates | When the work happened | Goal | Outcome |
+|---|---|---|---|---|
+| Sprint 1: MVP Core | Nov 14 – Nov 22 | Nov 22 | Single-elimination tournament end to end, first deploy to Cloud Run | Done (TE-4, 5, 6, 9, 10, 14, 69, 70) |
+| Sprint 2: Swiss & Production Ready | Nov 23 – Dec 6 | Dec 12 – Dec 13 | Swiss pairings and standings, tests on PRs, automatic deployment | Done (TE-7, 8, 15, 16) |
+| Sprint 3: Polish & Launch | Dec 7 – Dec 13 | Dec 13 | Live updates, sharing/QR codes, series play, final documentation | Documentation only; TE-11, 12, 13 moved to Sprint 4 |
 
 ## AI Assistance
 
-This project is built with AI-assisted development. The app itself has no AI features. AI tools are used during development for:
+The app itself has no AI features. Development was done with **Claude Code** (Anthropic's coding agent, running Claude Opus 5.5), and it wrote essentially all of the code. GitHub Copilot was in the original plan but was barely used, and nothing in the repository is attributed to it.
 
-- Generating boilerplate (FastAPI routes, React components)
-- Writing and expanding unit tests
-- Generating Dockerfile and GitHub Actions YAML
-- Debugging and learning new APIs (SSE, Cloud Run deployment)
+### How much was AI-generated
 
-Specific examples of how each tool helped will be documented here as features are completed.
+Every commit from the first line of code (November 22) onward carries a `Co-Authored-By: Claude Opus 5.5` trailer, and every PR description ends with "Generated with Claude Code". The only commits without it are the repo setup and README links from November 14 and a two-line `.gitignore` change. So rather than marking a few sections, **every source file starts with a comment saying the whole file was written by Claude Code**, listing the tickets and PRs that wrote it (taken from that file's git history). To check the history yourself:
+
+```
+git log --format='%h %s  [%(trailers:key=Co-Authored-By,valueonly,separator=; )]'
+```
+
+Config files that can't hold comments (`package.json`, lockfiles, `.oxlintrc.json`) are covered by this section, as is this README, which Claude Code also wrote.
+
+### How it was used
+
+The project owner created the proposal and the Jira epics and stories, with acceptance criteria, before any code was written. Then, for each ticket:
+
+1. A Claude Code **implementer** agent, in its own git worktree, read the ticket, branched from `main`, wrote the code and tests, ran them, and opened a PR mapping each acceptance criterion to the change.
+2. A separate Claude Code **reviewer** agent read the diff and the ticket, ran the tests (on Postgres when it mattered), and posted inline review comments with a verdict.
+3. The implementer fixed or answered every comment and the reviewer checked again.
+4. The owner made the product and infrastructure decisions the agents raised and merged the PR.
+
+Both agents post from the owner's GitHub account (GitHub doesn't let an author approve their own PR), so the reviews appear as comments by the owner. They are AI reviews, not reviews by a second person.
+
+### Specific examples
+
+| Where | What Claude Code did |
+|---|---|
+| [PR #1](https://github.com/JDD310/Tournament-Engine/pull/1) (TE-4) | Built the first slice: FastAPI app, models, hashed organizer token, React create and manage pages, tests. Its review pointed out that `create_all` never alters a deployed schema and that the token in the query string would reach server logs; both became tickets (TE-69, TE-70) and were fixed the same evening. |
+| [PR #4](https://github.com/JDD310/Tournament-Engine/pull/4) (TE-5) | Review found a blocking race: two seeding requests at once could leave duplicate or missing seeds. The fix, a row lock before any change, became the pattern for every later write, with Postgres-only concurrency tests. |
+| [PR #10](https://github.com/JDD310/Tournament-Engine/pull/10) (TE-7) | Designed Swiss pairing as a minimum-cost perfect matching with ranked costs (rematches, record mismatch, movement between record groups), with a 488-line pairing test file. Review found that groups receiving a "floating" team weren't paired top half against bottom half, and that the standings broke words on a phone; both were fixed. It raised the lone-team question to the owner instead of guessing. |
+| [PR #12](https://github.com/JDD310/Tournament-Engine/pull/12) (TE-15) | Wrote the CI workflow (SQLite, Postgres and frontend jobs) and a guard that refuses to run tests against the app's database. Review found a bypass in the guard; the fix closed 11 bypasses found with fake hosts. |
+| [PR #13](https://github.com/JDD310/Tournament-Engine/pull/13) (TE-16) | Wrote the deploy job, the no-traffic candidate deploy with rollback, the `/api/health/ready` check and tests of the deploy script against a fake `gcloud` (16 today). Review found the deploy account also needed `run.operations.get` by reading how `gcloud` waits on operations. |
+| This documentation (TE-17) | Wrote this README, the Confluence pages and the AI-generated markers from the git history, PR reviews and Jira, and ran the Docker steps and API examples above to check them. |
+
+### Where it fell short
+
+- **It introduced a bug through its own review.** On PR #13 the reviewer suggested narrowing the deploy account's role; its next review found that this removed a permission the deploy needed, and said it had suggested it without checking.
+- **It can't see the UI.** Tests can't show layout. The phone-width check on PR #10 used a headless browser; after the owner asked the agents not to, phone layouts were left for a person to look at.
+- **Decisions stayed with the owner.** Questions the agents couldn't settle (a Swiss team left alone, whether Buchholz should affect pairing, turning on branch protection and automatic deploys) went to the owner.
+- **Its records had mistakes.** One commit message (8f62a41, PR #9) says `neon.ts` imports a package it doesn't.
+- **Same model on both sides.** The implementer and reviewer can share blind spots.
+
+The full write-up is the [AI Tool Evaluation](https://jdd310.atlassian.net/wiki/spaces/TE/pages/5799938) on Confluence.
 
 ## License
 

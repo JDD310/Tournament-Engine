@@ -1,3 +1,7 @@
+// AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+// in PR #9. Every commit to it is co-authored by Claude. See "AI Assistance"
+// in README.md.
+
 import { defineConfig } from "@neon/config/v1";
 
 export default defineConfig({

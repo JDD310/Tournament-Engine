@@ -1,3 +1,7 @@
+# AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
+# in TE-7 (PR #10), TE-8 (PR #11). Every commit to it is co-authored by
+# Claude. See "AI Assistance" in README.md.
+
 """Swiss stage records, standings and pairings (TE-7, TE-8).
 
 Pure functions with no database access, so the pairing and tiebreak rules can
