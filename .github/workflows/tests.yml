@@ -1,0 +1,121 @@
+# Lint and test the backend and frontend on every pull request and on every
+# push to main.
+#
+# Branch protection on main requires the three jobs below to pass before a PR
+# can merge. GitHub matches required checks by job name, so if you rename a
+# job, update the branch protection setting too (README, "Continuous
+# integration"). Don't add path filters: a required check that never runs
+# leaves the PR waiting forever.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a PR cancels that PR's older run. Pushes to main each get
+  # their own group, so every commit on main gets a result.
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend-sqlite:
+    name: Backend (SQLite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          # Same as the Docker image.
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check .
+      # The Postgres-only tests are skipped here (-rs lists them) and run in
+      # the Postgres job.
+      - name: Test
+        run: pytest -rs
+
+  backend-postgres:
+    name: Backend (Postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # A throwaway database that exists only for this job. The tests never see
+    # the production DATABASE_URL: no secrets are passed to this workflow.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: te
+          POSTGRES_PASSWORD: te
+          POSTGRES_DB: tournament_engine_test
+        ports:
+          - 5432:5432
+        # Check over TCP: during first-start initialization the image runs a
+        # temporary server on the Unix socket only, which a plain pg_isready
+        # reports as ready before the real server is up.
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U te -d tournament_engine_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgresql://te:te@localhost:5432/tournament_engine_test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      # --require-postgres fails the run if any test is skipped, so the
+      # row-lock and snapshot tests can't quietly stop running.
+      - name: Test
+        run: pytest -rs --require-postgres
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          # Same major version as the Docker build stage.
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Lint
+        run: npm run lint
+      - name: Test
+        run: npm test
+      # The Docker image runs this same build.
+      - name: Build
+        run: npm run build
