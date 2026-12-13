@@ -1,5 +1,14 @@
 export const FORMAT_LABELS = {
   single_elimination: 'Single elimination',
+  swiss: 'Swiss',
+}
+
+// A Swiss team's status, derived by the API from its record and the
+// tournament's win/loss thresholds.
+export const SWISS_STATUS_LABELS = {
+  active: 'Playing',
+  advanced: 'Advanced',
+  eliminated: 'Eliminated',
 }
 
 // The API derives status from the bracket and the final's result.
@@ -39,6 +48,8 @@ async function request(path, { method = 'GET', body, adminToken } = {}) {
   return data
 }
 
+// fields: { name, game, format }, plus wins_to_advance and losses_to_eliminate
+// for a Swiss tournament (the API defaults them to 3).
 export function createTournament(fields) {
   return request('/api/tournaments', { method: 'POST', body: fields })
 }
@@ -107,6 +118,32 @@ export function generateBracket(id, adminToken) {
 // Resolves to the updated bracket.
 export function reportScore(id, adminToken, matchId, team1Score, team2Score) {
   return request(`/api/tournaments/${encodeURIComponent(id)}/matches/${matchId}/score`, {
+    method: 'PUT',
+    body: { team1_score: team1Score, team2_score: team2Score },
+    adminToken,
+  })
+}
+
+function swissPath(id, suffix = '') {
+  return `/api/tournaments/${encodeURIComponent(id)}/swiss${suffix}`
+}
+
+// Resolves to { started, wins_to_advance, losses_to_eliminate, rounds,
+// standings, complete, next_round, next_round_blocked_reason }.
+export function getSwiss(id) {
+  return request(swissPath(id))
+}
+
+// Generates Swiss round `round` (round 1 locks the team list). Pass the view's
+// next_round: the API refuses (409) if the stage has moved on since, so a
+// page left open can't skip a round. Resolves to the updated Swiss view.
+export function generateSwissRound(id, adminToken, round) {
+  return request(swissPath(id, '/rounds'), { method: 'POST', body: { round }, adminToken })
+}
+
+// Reports (or corrects) a Swiss match. Resolves to the updated Swiss view.
+export function reportSwissScore(id, adminToken, matchId, team1Score, team2Score) {
+  return request(swissPath(id, `/matches/${matchId}/score`), {
     method: 'PUT',
     body: { team1_score: team1Score, team2_score: team2Score },
     adminToken,

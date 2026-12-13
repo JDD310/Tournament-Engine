@@ -22,14 +22,20 @@ from app.teams import bracket_readiness_error
 
 ALREADY_GENERATED = "The bracket has already been generated."
 NOT_SINGLE_ELIMINATION = (
-    "Only single-elimination tournaments have a bracket to generate."
+    "Only single-elimination tournaments have a bracket to generate. A Swiss "
+    "stage is played in rounds: generate its rounds instead."
 )
 
 router = APIRouter(prefix="/api/tournaments/{tournament_id}/bracket", tags=["bracket"])
 
 
 def bracket_response(db: Session, tournament: Tournament) -> BracketPublic:
-    if not tournament.bracket_generated:
+    # A Swiss stage also sets bracket_generated (it locks the teams), but its
+    # rounds aren't a bracket: they are in the Swiss view (routers/swiss.py).
+    if (
+        not tournament.bracket_generated
+        or tournament.format != TournamentFormat.single_elimination.value
+    ):
         return BracketPublic(generated=False, rounds=[])
     teams = {
         team.id: BracketTeam.model_validate(team)
@@ -86,7 +92,7 @@ def generate_bracket(
     tournament = require_admin(db, tournament_id, x_admin_token, lock=True)
     # Generating would lock the teams for good (there is no reset), so refuse
     # any other format rather than build it a single-elimination bracket.
-    # TE-7: give Swiss its own branch here (or its own endpoint) when it lands.
+    # Swiss rounds have their own endpoint (routers/swiss.py).
     if tournament.format != TournamentFormat.single_elimination.value:
         raise HTTPException(status.HTTP_409_CONFLICT, NOT_SINGLE_ELIMINATION)
     if tournament.bracket_generated:

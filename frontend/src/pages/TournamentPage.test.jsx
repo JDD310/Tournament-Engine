@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SIX_TEAM_BRACKET, withResults } from '../test/brackets.js'
+import { ROUND_TWO, COMPLETE as SWISS_COMPLETE } from '../test/swiss.js'
 import { jsonResponse, mockEveryFetch, NO_BRACKET, renderAt, TOURNAMENT } from '../test/helpers.jsx'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -183,5 +184,56 @@ describe('TournamentPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong')
     expect(screen.queryByRole('heading', { name: 'Page not found' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  describe('Swiss tournament', () => {
+    const SWISS_TOURNAMENT = {
+      ...TOURNAMENT,
+      format: 'swiss',
+      wins_to_advance: 3,
+      losses_to_eliminate: 3,
+    }
+    const swissView = (swiss, status = 'in_progress') => ({
+      tournament: { ...SWISS_TOURNAMENT, status },
+      teams: LOCKED_TEAMS,
+      bracket: NO_BRACKET,
+      swiss,
+    })
+
+    it('shows the teams so far before the stage starts', async () => {
+      respondWith({
+        tournament: { ...SWISS_TOURNAMENT, status: 'setting_up' },
+        teams: TEAMS,
+        bracket: NO_BRACKET,
+        swiss: { ...ROUND_TWO, started: false, rounds: [] },
+      })
+      renderAt('/t/abc123')
+
+      expect(await screen.findByText("The Swiss stage hasn't started yet.")).toBeInTheDocument()
+      expect(screen.getByText(/Swiss/, { selector: '.tournament-meta' })).toBeInTheDocument()
+      expect(screen.getByRole('list', { name: 'Teams' })).toHaveTextContent('Alpha')
+      expect(screen.queryByRole('heading', { name: 'Bracket' })).not.toBeInTheDocument()
+    })
+
+    it('shows standings and rounds, read-only', async () => {
+      respondWith(swissView(ROUND_TWO))
+      renderAt('/t/abc123')
+
+      expect(await screen.findByRole('heading', { name: 'Swiss stage' })).toBeInTheDocument()
+      expect(screen.getByRole('table', { name: 'Standings' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Round 2' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Round 1' })).toBeInTheDocument()
+      expectNoEditControls()
+    })
+
+    it('says when the stage is complete', async () => {
+      respondWith(swissView(SWISS_COMPLETE, 'complete'))
+      renderAt('/t/abc123')
+
+      expect(await screen.findByTestId('swiss-complete')).toBeInTheDocument()
+      expect(screen.getByTestId('status')).toHaveTextContent('Complete')
+      expect(screen.getByRole('table', { name: 'Standings' })).toHaveTextContent('Advanced')
+      expect(screen.getByRole('table', { name: 'Standings' })).toHaveTextContent('Eliminated')
+    })
   })
 })

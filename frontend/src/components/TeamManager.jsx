@@ -10,7 +10,8 @@ export const MAX_TEAMS = 256
 // The organizer's team list: add, rename, remove and seed teams. Seeded teams
 // (1 = top seed) are listed first; unseeded teams follow in the order added.
 // reloadKey: change it to reload the list (e.g. after the bracket is generated).
-export default function TeamManager({ tournamentId, adminToken, reloadKey }) {
+// format: the tournament's format, for wording ("bracket" or "Swiss stage").
+export default function TeamManager({ tournamentId, adminToken, reloadKey, format }) {
   const [teams, setTeams] = useState(null)
   const [locked, setLocked] = useState(false)
   const [loadError, setLoadError] = useState(null)
@@ -204,18 +205,22 @@ export default function TeamManager({ tournamentId, adminToken, reloadKey }) {
     )
   }
 
+  const swiss = format === 'swiss'
   return (
     <section aria-labelledby="teams-heading">
       <h2 id="teams-heading">Teams</h2>
 
       {locked ? (
         <p className="notice" role="status">
-          The bracket has been generated, so the team list is locked.
+          {swiss
+            ? 'The Swiss stage has started, so the team list is locked.'
+            : 'The bracket has been generated, so the team list is locked.'}
         </p>
       ) : (
         teams.length < MIN_BRACKET_TEAMS && (
           <p className="muted">
-            Add at least {MIN_BRACKET_TEAMS} teams before the bracket can be generated.
+            Add at least {MIN_BRACKET_TEAMS} teams before the{' '}
+            {swiss ? 'Swiss stage can start' : 'bracket can be generated'}.
           </p>
         )
       )}

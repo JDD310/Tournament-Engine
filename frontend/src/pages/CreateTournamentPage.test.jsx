@@ -67,4 +67,53 @@ describe('CreateTournamentPage', () => {
     expect(await screen.findByText('Game must be 100 characters or fewer.')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('Please fix the highlighted fields.')
   })
+
+  it('creates a Swiss tournament with its win and loss thresholds', async () => {
+    const fetchMock = mockFetch(
+      jsonResponse(201, {
+        ...TOURNAMENT,
+        format: 'swiss',
+        admin_token: 'secret-token',
+        admin_path: '/t/abc123/manage#token=secret-token',
+      }),
+      jsonResponse(200, { ...TOURNAMENT, format: 'swiss' }),
+    )
+    renderAt('/')
+
+    expect(screen.queryByLabelText('Wins to advance')).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Tournament name'), 'Swiss Cup')
+    await userEvent.type(screen.getByLabelText('Game'), 'Counter-Strike 2')
+    await userEvent.selectOptions(screen.getByLabelText('Format'), 'swiss')
+    expect(screen.getByLabelText('Wins to advance')).toHaveValue(3)
+    expect(screen.getByLabelText('Losses to eliminate')).toHaveValue(3)
+    await userEvent.clear(screen.getByLabelText('Losses to eliminate'))
+    await userEvent.type(screen.getByLabelText('Losses to eliminate'), '2')
+    await userEvent.click(screen.getByRole('button', { name: 'Create tournament' }))
+
+    expect(await screen.findByText('Manage tournament')).toBeInTheDocument()
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      name: 'Swiss Cup',
+      game: 'Counter-Strike 2',
+      format: 'swiss',
+      wins_to_advance: 3,
+      losses_to_eliminate: 2,
+    })
+  })
+
+  it('checks the thresholds before calling the API', async () => {
+    const fetchMock = mockFetch()
+    renderAt('/')
+
+    await userEvent.type(screen.getByLabelText('Tournament name'), 'Swiss Cup')
+    await userEvent.type(screen.getByLabelText('Game'), 'Counter-Strike 2')
+    await userEvent.selectOptions(screen.getByLabelText('Format'), 'swiss')
+    await userEvent.clear(screen.getByLabelText('Wins to advance'))
+    await userEvent.type(screen.getByLabelText('Wins to advance'), '11')
+    await userEvent.clear(screen.getByLabelText('Losses to eliminate'))
+    await userEvent.click(screen.getByRole('button', { name: 'Create tournament' }))
+
+    expect(screen.getByText('Wins to advance must be between 1 and 10.')).toBeInTheDocument()
+    expect(screen.getByText('Losses to eliminate is required.')).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 })

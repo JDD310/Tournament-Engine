@@ -7,14 +7,43 @@ function requiredText(value, label) {
   return null
 }
 
+// Mirror the Swiss threshold limits in backend/app/schemas.py.
+export const DEFAULT_SWISS_THRESHOLD = 3
+export const MIN_SWISS_THRESHOLD = 1
+export const MAX_SWISS_THRESHOLD = 10
+
+function thresholdError(value, label) {
+  const trimmed = String(value ?? '').trim()
+  if (!trimmed) return `${label} is required.`
+  if (!/^-?\d+$/.test(trimmed)) return `${label} must be a whole number.`
+  const number = Number(trimmed)
+  if (number < MIN_SWISS_THRESHOLD || number > MAX_SWISS_THRESHOLD) {
+    return `${label} must be between ${MIN_SWISS_THRESHOLD} and ${MAX_SWISS_THRESHOLD}.`
+  }
+  return null
+}
+
 // Mirrors the backend rules so most mistakes are caught before submitting.
-export function validateTournament({ name, game, format }) {
+// The Swiss thresholds are only checked when the format is Swiss.
+export function validateTournament({
+  name,
+  game,
+  format,
+  wins_to_advance: winsToAdvance,
+  losses_to_eliminate: lossesToEliminate,
+}) {
   const errors = {}
   const nameError = requiredText(name, 'Tournament name')
   if (nameError) errors.name = nameError
   const gameError = requiredText(game, 'Game')
   if (gameError) errors.game = gameError
   if (format !== undefined && !format) errors.format = 'Format is required.'
+  if (format === 'swiss') {
+    const winsError = thresholdError(winsToAdvance, 'Wins to advance')
+    if (winsError) errors.wins_to_advance = winsError
+    const lossesError = thresholdError(lossesToEliminate, 'Losses to eliminate')
+    if (lossesError) errors.losses_to_eliminate = lossesError
+  }
   return errors
 }
 
@@ -49,10 +78,22 @@ function scoreError(value, label) {
   return null
 }
 
-// Scores for an elimination match: whole numbers, 0 or more, and not a tie.
-// Returns { errors, team1, team2 }: errors has team1/team2/form messages; the
-// scores are numbers when there are no errors.
-export function validateScores(team1Value, team2Value, team1Label, team2Label) {
+export const ELIMINATION_TIE_MESSAGE =
+  "Elimination matches can't end in a tie. Enter the score that decided the winner."
+export const SWISS_TIE_MESSAGE =
+  "Swiss matches can't end in a tie: every match needs a winner for the W-L records. " +
+  'Enter the score that decided the winner.'
+
+// Scores for a match: whole numbers, 0 or more, and not a tie (tieMessage
+// says why, per format). Returns { errors, team1, team2 }: errors has
+// team1/team2/form messages; the scores are numbers when there are no errors.
+export function validateScores(
+  team1Value,
+  team2Value,
+  team1Label,
+  team2Label,
+  tieMessage = ELIMINATION_TIE_MESSAGE,
+) {
   const errors = {}
   const team1Error = scoreError(team1Value, `${team1Label}'s score`)
   if (team1Error) errors.team1 = team1Error
@@ -61,7 +102,7 @@ export function validateScores(team1Value, team2Value, team1Label, team2Label) {
   const team1 = Number(String(team1Value).trim())
   const team2 = Number(String(team2Value).trim())
   if (!team1Error && !team2Error && team1 === team2) {
-    errors.form = "Elimination matches can't end in a tie. Enter the score that decided the winner."
+    errors.form = tieMessage
   }
   return { errors, team1, team2 }
 }

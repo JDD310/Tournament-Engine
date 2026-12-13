@@ -121,4 +121,24 @@ describe('ManageTournamentPage bracket', () => {
     expect(screen.queryByRole('button', { name: 'Add team' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Final' })).toBeInTheDocument()
   })
+
+  it('shows the Swiss panel instead of the bracket for a Swiss tournament', async () => {
+    const fetchMock = mockFetch(
+      jsonResponse(200, {
+        ...TOURNAMENT,
+        format: 'swiss',
+        wins_to_advance: 2,
+        losses_to_eliminate: 3,
+      }),
+    )
+    renderAt('/t/abc123/manage#token=secret-token')
+
+    expect(
+      await screen.findByText(/Swiss · 2 wins to advance, 3 losses to eliminate/),
+    ).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Start Swiss stage' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Bracket' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Generate Bracket' })).not.toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })

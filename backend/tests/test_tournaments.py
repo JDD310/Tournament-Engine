@@ -147,7 +147,7 @@ def test_missing_fields_report_each_one(client):
         ("name", "x" * 101, "Tournament name must be 100 characters or fewer."),
         ("game", "", "Game is required."),
         ("game", 42, "Game must be text."),
-        ("format", "swiss", "Format must be single_elimination."),
+        ("format", "round_robin", "Format must be single_elimination or swiss."),
     ],
 )
 def test_invalid_fields_have_clear_messages(client, field, value, message):

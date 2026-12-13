@@ -2,11 +2,27 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createTournament, FORMAT_LABELS } from '../api.js'
 import TextField from '../components/TextField.jsx'
-import { validateTournament } from '../validation.js'
+import { DEFAULT_SWISS_THRESHOLD, validateTournament } from '../validation.js'
+
+// What the API gets: the Swiss thresholds only for a Swiss tournament.
+function toPayload({ name, game, format, wins_to_advance, losses_to_eliminate }) {
+  const payload = { name, game, format }
+  if (format === 'swiss') {
+    payload.wins_to_advance = Number(String(wins_to_advance).trim())
+    payload.losses_to_eliminate = Number(String(losses_to_eliminate).trim())
+  }
+  return payload
+}
 
 export default function CreateTournamentPage() {
   const navigate = useNavigate()
-  const [fields, setFields] = useState({ name: '', game: '', format: 'single_elimination' })
+  const [fields, setFields] = useState({
+    name: '',
+    game: '',
+    format: 'single_elimination',
+    wins_to_advance: String(DEFAULT_SWISS_THRESHOLD),
+    losses_to_eliminate: String(DEFAULT_SWISS_THRESHOLD),
+  })
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
@@ -22,7 +38,7 @@ export default function CreateTournamentPage() {
 
     setSubmitting(true)
     try {
-      const created = await createTournament(fields)
+      const created = await createTournament(toPayload(fields))
       navigate(created.admin_path, { state: { justCreated: true } })
     } catch (err) {
       setErrors(err.fieldErrors ?? {})
@@ -71,6 +87,33 @@ export default function CreateTournamentPage() {
             </p>
           )}
         </div>
+        {fields.format === 'swiss' && (
+          <fieldset className="swiss-thresholds">
+            <legend>Swiss stage</legend>
+            <p className="muted">
+              Teams play a round at a time against teams with the same record, and stop once they
+              reach either number.
+            </p>
+            <TextField
+              id="wins_to_advance"
+              label="Wins to advance"
+              type="number"
+              inputMode="numeric"
+              value={fields.wins_to_advance}
+              onChange={setField('wins_to_advance')}
+              error={errors.wins_to_advance}
+            />
+            <TextField
+              id="losses_to_eliminate"
+              label="Losses to eliminate"
+              type="number"
+              inputMode="numeric"
+              value={fields.losses_to_eliminate}
+              onChange={setField('losses_to_eliminate')}
+              error={errors.losses_to_eliminate}
+            />
+          </fieldset>
+        )}
         {formError && (
           <p role="alert" className="form-error">
             {formError}

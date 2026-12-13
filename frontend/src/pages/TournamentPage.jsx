@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { ApiError, FORMAT_LABELS, getPublicView, STATUS_LABELS } from '../api.js'
 import BracketView from '../components/BracketView.jsx'
+import SwissView from '../components/SwissView.jsx'
 import NotFoundPage from './NotFoundPage.jsx'
 
 const UNKNOWN_STATUS_LABEL = 'Unavailable'
 
 // Public, read-only tournament page for spectators: the details, the status,
-// and the bracket with scores (or, before it is generated, the teams so far).
+// and the bracket with scores, or for a Swiss tournament the standings and
+// rounds (before either starts, the teams so far).
 // It never shows edit controls; organizers manage from /t/:id/manage.
 export default function TournamentPage() {
   const { id } = useParams()
@@ -57,7 +59,7 @@ export default function TournamentPage() {
     )
   }
 
-  const { tournament, teams, bracket } = view
+  const { tournament, teams, bracket, swiss } = view
   // A status this page doesn't know yet (added to the API later) gets a
   // neutral label and badge rather than its raw value.
   const knownStatus = Object.hasOwn(STATUS_LABELS, tournament.status)
@@ -76,17 +78,31 @@ export default function TournamentPage() {
           {knownStatus ? STATUS_LABELS[tournament.status] : UNKNOWN_STATUS_LABEL}
         </span>
       </p>
-      <section aria-labelledby="bracket-heading">
-        <h2 id="bracket-heading">Bracket</h2>
-        {bracket.generated ? (
-          <BracketView bracket={bracket} />
-        ) : (
-          <>
-            <p className="muted">The bracket hasn't been generated yet.</p>
-            <TeamsSoFar teams={teams.teams} />
-          </>
-        )}
-      </section>
+      {tournament.format === 'swiss' ? (
+        <section aria-labelledby="swiss-heading">
+          <h2 id="swiss-heading">Swiss stage</h2>
+          {swiss?.started ? (
+            <SwissView swiss={swiss} />
+          ) : (
+            <>
+              <p className="muted">The Swiss stage hasn't started yet.</p>
+              <TeamsSoFar teams={teams.teams} />
+            </>
+          )}
+        </section>
+      ) : (
+        <section aria-labelledby="bracket-heading">
+          <h2 id="bracket-heading">Bracket</h2>
+          {bracket.generated ? (
+            <BracketView bracket={bracket} />
+          ) : (
+            <>
+              <p className="muted">The bracket hasn't been generated yet.</p>
+              <TeamsSoFar teams={teams.teams} />
+            </>
+          )}
+        </section>
+      )}
     </main>
   )
 }

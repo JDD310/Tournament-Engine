@@ -37,7 +37,8 @@ def admin_path(tournament_id: str, token: str) -> str:
 
 def tournament_status(tournament: Tournament) -> TournamentStatus:
     # Derived rather than stored, so it can't drift from the columns it reads.
-    # completed_at is only ever set (by reporting the final), never cleared.
+    # completed_at is set by reporting the final or the last Swiss result. A
+    # Swiss correction that puts a team back in contention clears it again.
     if tournament.completed_at is not None:
         return TournamentStatus.complete
     if tournament.bracket_generated:
@@ -55,6 +56,8 @@ def to_public(tournament: Tournament) -> TournamentPublic:
         public_path=public_path(tournament.id),
         completed_at=tournament.completed_at,
         status=tournament_status(tournament),
+        wins_to_advance=tournament.wins_to_advance,
+        losses_to_eliminate=tournament.losses_to_eliminate,
     )
 
 
@@ -76,6 +79,8 @@ def lock_tournament(db: Session, tournament_id: str) -> Tournament:
     one tournament run one at a time and each sees the latest teams and
     ``bracket_generated``. Bracket generation (TE-6) must take it too, before it
     reads the teams, so no team change can land while the bracket is built.
+    Score reports (TE-9) and Swiss round generation (TE-7) take it before they
+    read any match.
 
     Postgres: ``SELECT ... FOR UPDATE``. SQLite ignores ``FOR UPDATE``, so this
     is just a read there (fine for tests and local use).
@@ -117,6 +122,8 @@ def create_tournament(payload: TournamentCreate, db: DbSession) -> TournamentCre
             game=payload.game,
             format=payload.format.value,
             admin_token_hash=hash_admin_token(token),
+            wins_to_advance=payload.wins_to_advance,
+            losses_to_eliminate=payload.losses_to_eliminate,
         )
         db.add(tournament)
         try:

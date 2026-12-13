@@ -283,6 +283,75 @@ button.secondary {
   border-color: #a6d9b6;
 }
 
+fieldset.swiss-thresholds {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.5rem 1rem;
+  margin: 0 0 1rem;
+}
+
+.swiss-next-round {
+  margin: 0 0 1rem;
+}
+
+.swiss-next-round p {
+  margin: 0.4rem 0 0;
+}
+
+/* Fits name, record and status on a phone. Only the team name may wrap:
+   with overflow-wrap on every cell, the table shrank the Record and Status
+   columns until "Record" and "Eliminated" broke mid-word at 360px. */
+.standings {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0 0 1.5rem;
+}
+
+.standings th,
+.standings td {
+  text-align: left;
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.standings tbody th {
+  font-weight: normal;
+  overflow-wrap: anywhere;
+}
+
+.standings thead th,
+.standings td {
+  white-space: nowrap;
+}
+
+.swiss-status {
+  display: inline-block;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.swiss-status-advanced {
+  background: #e7f6ec;
+  border-color: #a6d9b6;
+}
+
+.swiss-status-eliminated {
+  background: #fdecec;
+  border-color: #f2b8b8;
+}
+
+.swiss-round h3 {
+  margin-bottom: 0.5rem;
+}
+
+/* One column of match cards, not stretched across a wide screen. */
+.swiss-matches {
+  max-width: 24rem;
+}
+
 /* Phones (roughly 320-480px wide). */
 @media (max-width: 30rem) {
   main {
