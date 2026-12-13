@@ -128,12 +128,18 @@ def ready(db: Session = Depends(get_db)) -> JSONResponse:
     traffic (scripts/deploy-cloud-run.sh). It can take a few seconds when Neon
     has to wake up. Error details go to the log, not the response."""
     try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        logger.warning("Readiness check: database query failed", exc_info=True)
+        return _not_ready("The database is unreachable.")
+    try:
         current = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one_or_none()
     except SQLAlchemyError:
-        logger.warning("Readiness check: database query failed", exc_info=True)
-        return _not_ready("The database is unreachable.")
+        # No alembic_version table: no migration has ever run here.
+        db.rollback()
+        current = None
     if current != head_revision():
         logger.warning(
             "Readiness check: database schema is at %s, the code expects %s",

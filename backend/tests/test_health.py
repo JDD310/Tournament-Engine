@@ -46,9 +46,25 @@ def test_not_ready_when_a_migration_has_not_run(client, engine):
     }
 
 
-def test_not_ready_when_no_migration_has_run(client, engine):
+def test_not_ready_when_every_migration_was_undone(client, engine):
     with engine.begin() as connection:
         migrate.downgrade(connection, "base")
+
+    response = client.get("/api/health/ready")
+
+    assert response.status_code == 503
+    assert (
+        response.json()["detail"]
+        == "The database schema does not match this version of the app."
+    )
+
+
+def test_not_ready_on_a_database_that_was_never_migrated(client, engine):
+    # A fresh database has no alembic_version table at all. That's a schema
+    # problem, not an unreachable database.
+    with engine.begin() as connection:
+        migrate.downgrade(connection, "base")
+        connection.exec_driver_sql("DROP TABLE alembic_version")
 
     response = client.get("/api/health/ready")
 
