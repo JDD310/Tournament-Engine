@@ -1,5 +1,6 @@
 from datetime import datetime
 from enum import Enum
+from typing import Literal
 
 from pydantic import (
     BaseModel,
@@ -254,6 +255,16 @@ class BracketPublic(BaseModel):
     champion: BracketTeam | None = None
 
 
+class SwissOpponent(BaseModel):
+    """One of a team's Swiss matches, from that team's side."""
+
+    # None for a bye.
+    team: BracketTeam | None
+    # "win" or "loss" for this team; None until the result is reported. A
+    # bye is a win.
+    result: Literal["win", "loss"] | None
+
+
 class SwissStanding(BaseModel):
     team: BracketTeam
     wins: int
@@ -261,6 +272,12 @@ class SwissStanding(BaseModel):
     # Byes received; each one is already counted in ``wins``.
     byes: int
     status: SwissStatus
+    # Tiebreaker for teams with the same record: the sum of the wins of every
+    # opponent with a reported result against this team (byes add nothing).
+    buchholz: int
+    # Every match so far, round 1 first, including byes and the current
+    # round's match before its result is in.
+    opponents: list[SwissOpponent]
 
 
 class SwissRound(BaseModel):
@@ -281,7 +298,7 @@ class SwissPublic(BaseModel):
     # Round 1 first. Empty until the stage starts.
     rounds: list[SwissRound]
     # Advanced teams, then teams still playing, then eliminated teams; within
-    # each, more wins first, then fewer losses, then seed. Tiebreakers: TE-8.
+    # each, more wins first, then fewer losses, then higher Buchholz, then seed.
     standings: list[SwissStanding]
     # Every team has advanced or been eliminated.
     complete: bool

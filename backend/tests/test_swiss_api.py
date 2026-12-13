@@ -1,4 +1,4 @@
-"""Swiss stage API (TE-7: TE-30, TE-31, TE-33).
+"""Swiss stage API (TE-7: TE-30, TE-31, TE-33; TE-8: TE-34).
 
 The pairing rules themselves are tested in ``test_swiss_pairing.py``; these
 tests cover the endpoints, the stored rounds and the rules around them.
@@ -608,6 +608,112 @@ def test_swiss_endpoints_refuse_single_elimination(client):
         headers=headers,
     )
     assert response.status_code == 409
+
+
+# --- Standings and tiebreakers (TE-8) ---------------------------------------
+
+
+def opponents(view, name):
+    """A team's opponents as (name or "bye", result)."""
+    return [
+        (o["team"]["name"] if o["team"] else "bye", o["result"])
+        for o in standing(view, name)["opponents"]
+    ]
+
+
+def test_standings_start_with_no_opponents_and_no_buchholz(client, tournament, admin):
+    add_teams(client, tournament, admin, list("ABC"))
+
+    view = swiss(client, tournament)
+
+    assert all((s["buchholz"], s["opponents"]) == (0, []) for s in view["standings"])
+
+
+def test_standings_list_opponents_played_with_results(
+    client, tournament, admin, started
+):
+    view = play_round(client, tournament, admin, started)  # A-D beat E-H
+    view = generate(client, tournament, admin).json()  # A-C, B-D, E-G, F-H
+
+    assert opponents(view, "A") == [("E", "win"), ("C", None)]
+    assert opponents(view, "E") == [("A", "loss"), ("G", None)]
+    assert standing(view, "A")["opponents"][0]["team"] == {
+        "id": standing(view, "E")["team"]["id"],
+        "name": "E",
+        "seed": 5,
+    }
+
+
+def test_a_bye_is_listed_as_a_win_without_an_opponent(client, tournament, admin):
+    add_teams(client, tournament, admin, list("ABC"))
+
+    view = generate(client, tournament, admin).json()  # A v B, C has the bye
+
+    assert opponents(view, "C") == [("bye", "win")]
+    assert standing(view, "C")["buchholz"] == 0
+
+
+def test_reporting_a_result_updates_the_tiebreakers_straight_away(
+    client, tournament, admin, started
+):
+    """Round 2 of 8 teams: A v C, B v D, E v G, F v H. When A beats C, E
+    (who lost to A in round 1) gains Buchholz before anything else is
+    reported, in the report's response and in the public view."""
+    view = play_round(client, tournament, admin, started)
+    view = generate(client, tournament, admin).json()
+    assert standing(view, "E")["buchholz"] == 1  # A is 1-0
+    a_v_c = view["rounds"][1]["matches"][0]
+    assert names(a_v_c) == ("A", "C")
+
+    response = report(client, tournament, admin, a_v_c["id"], 2, 1)
+
+    assert response.status_code == 200
+    view = response.json()
+    assert standing(view, "E")["buchholz"] == 2  # A is now 2-0
+    assert standing(view, "A")["buchholz"] == 0 + 1  # E (0-1), C (1-1)
+    assert standing(view, "C")["buchholz"] == 0 + 2  # G (0-1), A (2-0)
+    assert client.get(url(tournament, "/public")).json()["swiss"] == view
+
+
+def test_teams_with_the_same_record_are_ordered_by_buchholz_then_seed(
+    client, tournament, admin, started
+):
+    """Round 1: E upsets A, B, C and D win. Round 2: B beats D, C beats E,
+    A beats G, F beats H. The 1-1 teams are then:
+
+    * E (seed 5): beat A (1-1), lost to C (2-0), Buchholz 3
+    * D (seed 4): beat H (0-2), lost to B (2-0), Buchholz 2
+    * F (seed 6): lost to B (2-0), beat H (0-2), Buchholz 2
+    * A (seed 1): lost to E (1-1), beat G (0-2), Buchholz 1
+    """
+    a_v_e, *others = started["rounds"][0]["matches"]
+    assert report(client, tournament, admin, a_v_e["id"], 0, 2).status_code == 200
+    for match in others:
+        assert report(client, tournament, admin, match["id"], 2, 0).status_code == 200
+    view = generate(client, tournament, admin).json()
+    assert [names(m) for m in latest_round(view)["matches"]] == [
+        ("B", "D"),
+        ("C", "E"),
+        ("A", "G"),
+        ("F", "H"),
+    ]
+
+    view = play_round(client, tournament, admin, view)
+
+    assert [
+        (s["team"]["name"], f"{s['wins']}-{s['losses']}", s["buchholz"])
+        for s in view["standings"]
+    ] == [
+        ("B", "2-0", 1 + 1),  # F, D
+        ("C", "2-0", 0 + 1),  # G, E
+        ("E", "1-1", 3),
+        ("D", "1-1", 2),
+        ("F", "1-1", 2),
+        ("A", "1-1", 1),
+        ("G", "0-2", 2 + 1),  # C, A
+        ("H", "0-2", 1 + 1),  # D, F
+    ]
+    assert view == swiss(client, tournament)
 
 
 # --- Public view ------------------------------------------------------------
