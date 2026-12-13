@@ -89,11 +89,28 @@ def no_libpq_environment(monkeypatch):
         ("postgresql://u:p@prod.invalid./db", "postgresql://u:p@prod.invalid/db"),
         # libpq's default database is the user name.
         ("postgresql://db:p@prod.invalid", "postgresql://u:p@prod.invalid/db"),
-        # Options libpq doesn't know fall back to the URL's own parts.
+        # Options libpq doesn't know are left out, and the rest still resolves.
         (
             "postgresql://u:p@prod.invalid/db?no_such_option=1",
             "postgresql://u:p@prod.invalid/db",
         ),
+        # psycopg.connect() arguments that libpq rejects mustn't hide a
+        # ?host= override.
+        (
+            "postgresql://u:p@decoy.invalid/db?host=prod.invalid&autocommit=true",
+            "postgresql://u:p@prod.invalid/db",
+        ),
+        (
+            "postgresql://u:p@decoy.invalid/db?prepare_threshold=0&host=prod.invalid",
+            "postgresql://u:p@prod.invalid/db",
+        ),
+        # Other names for this machine: Docker's name for the host, and 0.0.0.0.
+        (
+            "postgresql://u:p@host.docker.internal:5432/db",
+            "postgresql://u:p@localhost:5432/db",
+        ),
+        ("postgresql://u:p@0.0.0.0/db", "postgresql://u:p@127.0.0.1/db"),
+        ("postgresql://u:p@HOST.DOCKER.INTERNAL/db", "postgresql://u:p@0.0.0.0/db"),
     ],
 )
 def test_same_database(url, other):
@@ -141,6 +158,8 @@ PROD = "postgresql://u:p@prod.invalid/db"
         ("PGDATABASE", "db", "postgresql://u:p@prod.invalid", PROD),
         # No database and no user: the database is PGUSER's name.
         ("PGUSER", "db", "postgresql://prod.invalid", PROD),
+        # A psycopg-only argument doesn't stop PGHOST being read.
+        ("PGHOST", "prod.invalid", "postgresql://u:p@/db?autocommit=true", PROD),
     ],
 )
 def test_libpq_environment_fills_in_a_missing_part(

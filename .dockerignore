@@ -3,6 +3,9 @@
 
 # Secrets and local config
 .env
+# Written by google-github-actions/auth in the CI deploy job
+gha-creds-*.json
+**/gha-creds-*.json
 .env.*
 !.env.example
 **/.env

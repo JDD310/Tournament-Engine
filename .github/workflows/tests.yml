@@ -1,12 +1,16 @@
 # Lint and test the backend and frontend on every pull request and on every
-# push to main.
+# push to main, then deploy a push to main to Cloud Run once every test job
+# has passed.
 #
-# Branch protection on main requires the three jobs below to pass before a PR
-# can merge. GitHub matches required checks by job name, so if you rename a
-# job, update the branch protection setting too (README, "Continuous
+# Branch protection on main requires the three test jobs below to pass before
+# a PR can merge. GitHub matches required checks by job name, so if you rename
+# a job, update the branch protection setting too (README, "Continuous
 # integration"). Don't add path filters: a required check that never runs
 # leaves the PR waiting forever.
-name: Tests
+#
+# The deploy job is in this workflow, not a separate one, so that `needs`
+# ties it to the test results for the same commit.
+name: Tests and deploy
 
 on:
   pull_request:
@@ -57,7 +61,8 @@ jobs:
     # the production DATABASE_URL: no secrets are passed to this workflow.
     services:
       postgres:
-        image: postgres:17-alpine
+        # Production's major version (Neon), so migrations are tested on it.
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: te
           POSTGRES_PASSWORD: te
@@ -119,3 +124,80 @@ jobs:
       # The Docker image runs this same build.
       - name: Build
         run: npm run build
+
+  # Deploys a merge to main: build and push the image, migrate, start the new
+  # revision with no traffic, check /api/health/ready on it, then move the
+  # traffic (scripts/deploy-cloud-run.sh; docs/deploy.md, "Automatic
+  # deploys"). Skipped on pull requests, when a test job fails, and until the
+  # repository variable DEPLOY_ENABLED is "true", which is also the switch to
+  # pause automatic deploys.
+  deploy:
+    name: Deploy to Cloud Run
+    needs: [backend-sqlite, backend-postgres, frontend]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The environment's secrets and variables hold the Google Cloud settings.
+    # It only accepts deployments from main, and Google only trusts tokens
+    # issued to this environment (docs/deploy.md).
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    # One deploy at a time, never cancelled halfway. queue: max keeps every
+    # waiting deploy (the default keeps only the last one queued, which may be
+    # an older commit than one it replaced); the first step below then lets
+    # only main's newest commit deploy.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      # Lets google-github-actions/auth get a GitHub OIDC token to exchange
+      # for short-lived Google credentials. No service account key is stored.
+      id-token: write
+    steps:
+      # Tests for an older commit can finish after a newer commit's. Deploying
+      # the older one then would put old code on a newer schema, so only the
+      # commit main points at now is deployed.
+      - name: Check this is still the newest commit on main
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$main" = "$GITHUB_SHA" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Not deploying $GITHUB_SHA: main has moved on to $main, which deploys after its own tests pass."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.newest.outputs.deploy == 'true'
+        with:
+          persist-credentials: false
+      # The two Google actions are pinned to commit SHAs: they run with the
+      # deploy credentials, so a moved tag mustn't change what runs here.
+      # auth writes gha-creds-*.json into the checkout; .gitignore and
+      # .dockerignore exclude it.
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        if: steps.newest.outputs.deploy == 'true'
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        if: steps.newest.outputs.deploy == 'true'
+      - name: Build, push, migrate, deploy and check
+        id: deploy
+        if: steps.newest.outputs.deploy == 'true'
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+          # The service is created once by hand (docs/deploy.md, step 7); the
+          # deployer can't make it public.
+          REQUIRE_EXISTING_SERVICE: "1"
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          scripts/deploy-cloud-run.sh --run

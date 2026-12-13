@@ -17,9 +17,10 @@ TEST_DATABASE_URL must point at a database nobody needs. Two guards:
   so code that uses the app's own engine (app.db) can only reach the test
   database, never the one in .env.
 
-The guard only knows the URLs above. It can't tell that two different host
-names, or a name and an IP address, are the same server, and it doesn't read
-pg_service.conf.
+The guard only knows the URLs above. It treats the usual local names
+(localhost, 127.0.0.1, ::1, 0.0.0.0, host.docker.internal) as one host, but it
+can't tell that two other host names, or a name and an IP address, are the
+same server, and it doesn't read pg_service.conf.
 """
 
 import getpass
@@ -40,7 +41,16 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
-LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1"}
+# Names that reach a database on this machine. host.docker.internal is how a
+# container reaches the host (README, Docker), and 0.0.0.0 connects locally.
+LOCAL_HOSTS = {
+    "",
+    "localhost",
+    "127.0.0.1",
+    "::1",
+    "0.0.0.0",
+    "host.docker.internal",
+}
 
 
 def normalize_host(host: str) -> str:
@@ -59,6 +69,10 @@ def libpq_settings(url: URL) -> dict[str, str | None]:
     and dbname can also be query parameters), then the PG* environment
     variables, then libpq's built-in defaults."""
     cargs, cparams = url.get_dialect()().create_connect_args(url)
+    # psycopg.connect() takes arguments of its own (autocommit, ...) that libpq
+    # rejects. Drop them so the rest still resolves here, not in the fallback.
+    known = {option.keyword.decode() for option in Conninfo.get_defaults()}
+    cparams = {k: v for k, v in cparams.items() if k in known | {"conninfo"}}
     settings = {}
     for option in Conninfo.parse(make_conninfo(*cargs, **cparams).encode()):
         value = option.val

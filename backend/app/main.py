@@ -1,13 +1,21 @@
+import logging
 from pathlib import Path
 
-from fastapi import FastAPI, Request, status
+from fastapi import Depends, FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import get_settings
+from app.db import get_db
+from app.migrate import head_revision
 from app.routers import bracket, matches, public, swiss, teams, tournaments
 from app.spa import install_spa
+
+logger = logging.getLogger(__name__)
 
 FIELD_LABELS = {
     "name": "Tournament name",
@@ -108,7 +116,45 @@ async def validation_error_handler(_: Request, exc: RequestValidationError):
 
 @app.get("/api/health")
 def health() -> dict[str, str]:
+    """Liveness: the process is up. Doesn't touch the database, so a sleeping
+    Neon compute can't fail a container start or Docker's HEALTHCHECK."""
     return {"status": "ok"}
+
+
+@app.get("/api/health/ready")
+def ready(db: Session = Depends(get_db)) -> JSONResponse:
+    """Readiness: the database answers and its schema is at this code's newest
+    migration. The deploy checks this on a new revision before sending it
+    traffic (scripts/deploy-cloud-run.sh). It can take a few seconds when Neon
+    has to wake up. Error details go to the log, not the response."""
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        logger.warning("Readiness check: database query failed", exc_info=True)
+        return _not_ready("The database is unreachable.")
+    try:
+        current = db.execute(
+            text("SELECT version_num FROM alembic_version")
+        ).scalar_one_or_none()
+    except SQLAlchemyError:
+        # No alembic_version table: no migration has ever run here.
+        db.rollback()
+        current = None
+    if current != head_revision():
+        logger.warning(
+            "Readiness check: database schema is at %s, the code expects %s",
+            current,
+            head_revision(),
+        )
+        return _not_ready("The database schema does not match this version of the app.")
+    return JSONResponse({"status": "ok"})
+
+
+def _not_ready(detail: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"status": "unavailable", "detail": detail},
+    )
 
 
 # Registered last so the API routes above always take precedence.
