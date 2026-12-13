@@ -3,6 +3,7 @@
 The hook tests copy conftest.py into a temporary directory and run pytest on
 it in a subprocess, so they check the real hooks without touching this run.
 None of them connect to a database: pytest stops before any test that would.
+Every host here is fake (``.invalid`` can never resolve).
 """
 
 import os
@@ -23,6 +24,28 @@ CONFTEST = Path(__file__).resolve().parent / "conftest.py"
 
 # Nothing listens here; the hook tests never get as far as connecting.
 FAKE_POSTGRES = "postgresql://te:te@db.invalid:5432/te_test"
+NEON_DIRECT = "postgresql://u:p@ep-cool-1.us-east-2.aws.neon.invalid/neondb"
+NEON_POOLED = "postgresql://u:p@ep-cool-1-pooler.us-east-2.aws.neon.invalid/neondb"
+
+
+def without_database_settings(environ) -> dict[str, str]:
+    """``environ`` minus anything that picks a database: DATABASE_URL and
+    TEST_DATABASE_URL in any case, and libpq's PG* variables."""
+    return {
+        key: value
+        for key, value in environ.items()
+        if key.upper() not in ("DATABASE_URL", "TEST_DATABASE_URL")
+        and not key.startswith("PG")
+    }
+
+
+@pytest.fixture(autouse=True)
+def no_libpq_environment(monkeypatch):
+    """libpq fills in a missing host, port or database from PG* variables, so
+    clear them to make the URL comparisons the same on every machine."""
+    for key in list(os.environ):
+        if key.startswith("PG"):
+            monkeypatch.delenv(key)
 
 
 @pytest.mark.parametrize(
@@ -38,11 +61,39 @@ FAKE_POSTGRES = "postgresql://te:te@db.invalid:5432/te_test"
         ("postgresql://u:p@localhost/db", "postgresql://u:p@127.0.0.1:5432/db"),
         ("postgresql://u:p@localhost/db", "postgresql://u:p@/db"),
         # Neon's pooled and direct endpoints reach the same database.
-        (
-            "postgresql://u:p@ep-cool-1-pooler.us-east-2.aws.neon.tech/neondb",
-            "postgresql://u:p@ep-cool-1.us-east-2.aws.neon.tech/neondb",
-        ),
+        (NEON_POOLED, NEON_DIRECT),
+        (NEON_DIRECT + "?sslmode=require&channel_binding=require", NEON_POOLED),
         ("sqlite:///./te.db", "sqlite:///./te.db"),
+        # libpq takes host, port and dbname from query parameters too, and
+        # they win over the ones in the URL.
+        (
+            "postgresql://u:p@decoy.invalid/db?host=prod.invalid",
+            "postgresql://u:p@prod.invalid/db",
+        ),
+        ("postgresql://u:p@/db?host=prod.invalid", "postgresql://u:p@prod.invalid/db"),
+        (
+            "postgresql://u:p@prod.invalid/other?dbname=db",
+            "postgresql://u:p@prod.invalid/db",
+        ),
+        (
+            "postgresql://u:p@prod.invalid:5433/db?port=5432",
+            "postgresql://u:p@prod.invalid/db",
+        ),
+        # A host list reaches every host in it.
+        (
+            "postgresql://u:p@/db?host=other.invalid&host=prod.invalid",
+            "postgresql://u:p@prod.invalid/db",
+        ),
+        ("postgresql://u:p@/db?hostaddr=192.0.2.10", "postgresql://u:p@192.0.2.10/db"),
+        # A fully qualified name with its trailing dot.
+        ("postgresql://u:p@prod.invalid./db", "postgresql://u:p@prod.invalid/db"),
+        # libpq's default database is the user name.
+        ("postgresql://db:p@prod.invalid", "postgresql://u:p@prod.invalid/db"),
+        # Options libpq doesn't know fall back to the URL's own parts.
+        (
+            "postgresql://u:p@prod.invalid/db?no_such_option=1",
+            "postgresql://u:p@prod.invalid/db",
+        ),
     ],
 )
 def test_same_database(url, other):
@@ -57,20 +108,56 @@ def test_same_database(url, other):
         ("postgresql://u:p@host/db", "postgresql://u:p@other/db"),
         ("postgresql://u:p@host/db", "postgresql://u:p@host:5433/db"),
         # Another Neon branch has its own endpoint.
-        (
-            "postgresql://u:p@ep-cool-1-pooler.us-east-2.aws.neon.tech/neondb",
-            "postgresql://u:p@ep-calm-2.us-east-2.aws.neon.tech/neondb",
-        ),
+        (NEON_POOLED, "postgresql://u:p@ep-calm-2.us-east-2.aws.neon.invalid/neondb"),
         ("sqlite://", "sqlite://"),
         ("sqlite:///:memory:", "sqlite:///:memory:"),
         ("sqlite:///./te.db", "sqlite:///./other.db"),
         ("not a url", "not a url"),
         ("postgresql://u:p@host:notaport/db", "postgresql://u:p@host:notaport/db"),
+        # The query parameter wins, so this one goes to other.invalid.
+        (
+            "postgresql://u:p@prod.invalid/db?host=other.invalid",
+            "postgresql://u:p@prod.invalid/db",
+        ),
+        (
+            "postgresql://u:p@/db?host=a.invalid&host=b.invalid",
+            "postgresql://u:p@/db?host=c.invalid",
+        ),
     ],
 )
 def test_different_databases(url, other):
     assert not same_database(url, other)
     assert not same_database(other, url)
+
+
+PROD = "postgresql://u:p@prod.invalid/db"
+
+
+@pytest.mark.parametrize(
+    ("variable", "value", "url", "target"),
+    [
+        ("PGHOST", "prod.invalid", "postgresql://u:p@/db", PROD),
+        ("PGPORT", "6543", PROD, "postgresql://u:p@prod.invalid:6543/db"),
+        ("PGDATABASE", "db", "postgresql://u:p@prod.invalid", PROD),
+        # No database and no user: the database is PGUSER's name.
+        ("PGUSER", "db", "postgresql://prod.invalid", PROD),
+    ],
+)
+def test_libpq_environment_fills_in_a_missing_part(
+    monkeypatch, variable, value, url, target
+):
+    """A URL that leaves out a part gets it from the PG* variable, as libpq does."""
+    assert not same_database(url, target)
+
+    monkeypatch.setenv(variable, value)
+
+    assert same_database(url, target)
+
+
+def test_relative_sqlite_path_is_the_same_file(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+
+    assert same_database("sqlite:///te.db", f"sqlite:///{tmp_path / 'te.db'}")
 
 
 @pytest.mark.parametrize(
@@ -108,17 +195,24 @@ def run_pytest(tmp_path):
     shutil.copy(CONFTEST, tests / "conftest.py")
     (tmp_path / "pytest.ini").write_text("[pytest]\n")
 
-    def run(test_file: str, *args: str, env: dict[str, str]):
+    def run(test_file: str, *args: str, env: dict[str, str], cwd: Path = tmp_path):
         (tests / "test_sample.py").write_text(test_file)
-        base = {
-            key: value
-            for key, value in os.environ.items()
-            if key not in ("DATABASE_URL", "TEST_DATABASE_URL")
-        }
         result = subprocess.run(
-            [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *args],
-            cwd=tmp_path,
-            env={**base, "PYTHONPATH": str(BACKEND_DIR), **env},
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-p",
+                "no:cacheprovider",
+                str(tests),
+                *args,
+            ],
+            cwd=cwd,
+            env={
+                **without_database_settings(os.environ),
+                "PYTHONPATH": str(BACKEND_DIR),
+                **env,
+            },
             capture_output=True,
             text=True,
         )
@@ -155,6 +249,61 @@ def test_refuses_to_run_on_the_database_in_dotenv(run_pytest, tmp_path):
     (tmp_path / ".env").write_text(f"DATABASE_URL={FAKE_POSTGRES}\n")
 
     code, output = run_pytest(PASSING, env={"TEST_DATABASE_URL": FAKE_POSTGRES})
+
+    assert code == pytest.ExitCode.USAGE_ERROR, output
+    assert REFUSED in output
+
+
+def test_refuses_the_dotenv_database_when_database_url_is_set(run_pytest, tmp_path):
+    """A DATABASE_URL in the environment mustn't hide the one in .env."""
+    (tmp_path / ".env").write_text(f"DATABASE_URL={FAKE_POSTGRES}\n")
+
+    code, output = run_pytest(
+        PASSING,
+        env={
+            "TEST_DATABASE_URL": FAKE_POSTGRES,
+            "DATABASE_URL": "postgresql://te:te@db.invalid:5432/dev",
+        },
+    )
+
+    assert code == pytest.ExitCode.USAGE_ERROR, output
+    assert REFUSED in output
+
+
+def test_refuses_the_dotenv_database_where_pytest_runs(run_pytest, tmp_path):
+    """The app reads .env from its working directory, wherever that is."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / ".env").write_text(f"DATABASE_URL={FAKE_POSTGRES}\n")
+
+    code, output = run_pytest(
+        PASSING, env={"TEST_DATABASE_URL": FAKE_POSTGRES}, cwd=elsewhere
+    )
+
+    assert code == pytest.ExitCode.USAGE_ERROR, output
+    assert REFUSED in output
+
+
+def test_refuses_a_lowercase_database_url(run_pytest):
+    """pydantic-settings reads database_url too: it ignores the case."""
+    code, output = run_pytest(
+        PASSING,
+        env={"TEST_DATABASE_URL": FAKE_POSTGRES, "database_url": FAKE_POSTGRES},
+    )
+
+    assert code == pytest.ExitCode.USAGE_ERROR, output
+    assert REFUSED in output
+
+
+def test_refuses_a_test_url_that_takes_its_host_from_pghost(run_pytest):
+    code, output = run_pytest(
+        PASSING,
+        env={
+            "TEST_DATABASE_URL": "postgresql://te:te@/te_test",
+            "PGHOST": "db.invalid",
+            "DATABASE_URL": FAKE_POSTGRES,
+        },
+    )
 
     assert code == pytest.ExitCode.USAGE_ERROR, output
     assert REFUSED in output
