@@ -10,7 +10,10 @@ Rules:
   (Advanced) or ``losses_to_eliminate`` losses (Eliminated). From then on it
   is no longer paired. The stage is over when no team is left to pair.
 * With an odd number of teams to pair, one team gets a bye, which counts as a
-  win. A bye is a match with no second team.
+  win. A bye is a match with no second team. A team left alone (everyone
+  else has advanced or been eliminated) gets a bye each round until it
+  reaches the win threshold, so it always finishes Advanced. The TE-7
+  acceptance criteria don't cover this case; it is the product owner's call.
 * Round 1 comes from the seeds: with the teams in seed order, the top half
   plays the bottom half in order (1v5, 2v6, 3v7, 4v8 for 8 teams). With an
   odd count the lowest seed gets the bye.
@@ -45,6 +48,15 @@ Rules:
   The best pairing is found as a minimum-cost perfect matching (Edmonds'
   blossom algorithm, from networkx) over every possible match, so it is the
   true optimum on these criteria, not a greedy approximation.
+
+  Which teams float out of a group is only known after that matching, and
+  the halves in rule 4 are meant to be those of the teams left in the group.
+  So a second pass re-pairs, within each group, the teams the first pass
+  paired with each other, with the halves measured over just those teams. For
+  10 teams after round 1 (5 at 1-0, 5 at 0-1) the 5th seed floats down to
+  play the 6th, and the remaining 0-1 teams pair 7v9, 8v10. The second pass
+  only reorders teams already paired inside their group, so it never adds a
+  rematch or a float.
 """
 
 from collections.abc import Hashable, Sequence
@@ -177,11 +189,35 @@ def pair_next_round(records: Sequence[SwissRecord[T]]) -> list[Pairing[T]]:
     See the module docstring for the rules. Matches are listed best record
     first; a bye comes last.
     """
-    # Standings order of the active teams: the order the rules refer to.
-    active = sorted(
+    by_team = {r.team: r for r in records}
+    regroup: dict[int, list[SwissRecord[T]]] = {}
+    pairings: list[Pairing[T]] = []
+    for a, b in _min_cost_pairings(records):
+        if b is not None and by_team[a].wins == by_team[b].wins:
+            regroup.setdefault(by_team[a].wins, []).extend((by_team[a], by_team[b]))
+        else:
+            pairings.append((a, b))  # Floats and the bye stay as chosen.
+    # Second pass: top half vs bottom half over the teams left in each group.
+    for group in regroup.values():
+        pairings += _min_cost_pairings(group)
+
+    rank = {r.team: i for i, r in enumerate(_standings_order(records))}
+    return sorted(pairings, key=lambda p: (p[1] is None, rank[p[0]]))
+
+
+def _standings_order(records: Sequence[SwissRecord[T]]) -> list[SwissRecord[T]]:
+    """The teams still playing, in the order the pairing rules refer to."""
+    return sorted(
         (r for r in records if r.status is SwissStatus.active),
         key=lambda r: (-r.wins, r.losses, r.seed_rank),
     )
+
+
+def _min_cost_pairings(records: Sequence[SwissRecord[T]]) -> list[Pairing[T]]:
+    """One minimum-cost perfect matching of the active teams in ``records``
+    (the four criteria of the module docstring), team1 the higher placed."""
+    # Standings order of the active teams: the order the rules refer to.
+    active = _standings_order(records)
     if not active:
         raise ValueError("No teams are left to pair.")
 

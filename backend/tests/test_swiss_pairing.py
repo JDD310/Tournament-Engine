@@ -275,6 +275,67 @@ def test_odd_group_floats_its_lowest_team_to_the_top_of_the_group_below():
     assert pair_next_round(records) == [("A", "B"), ("C", "D"), ("E", "F")]
 
 
+def higher_seed_wins_round_one(team_count):
+    entrants = list(range(1, team_count + 1))
+    results = [SwissResult(a, b, a) for a, b in pair_first_round(entrants)]
+    return tally(entrants, results, 3, 3)
+
+
+def test_group_that_loses_a_floater_pairs_its_remaining_halves():
+    """10 teams, higher seed wins round 1: 1-5 at 1-0, 6-10 at 0-1. Seed 5
+    floats down to seed 6; the rest of each group is top half vs bottom
+    half over the teams left (7v9, 8v10, not 7v8, 9v10)."""
+    assert pair_next_round(higher_seed_wins_round_one(10)) == [
+        (1, 3),
+        (2, 4),
+        (5, 6),
+        (7, 9),
+        (8, 10),
+    ]
+
+
+def test_fourteen_teams_after_a_float():
+    assert pair_next_round(higher_seed_wins_round_one(14)) == [
+        (1, 4),
+        (2, 5),
+        (3, 6),
+        (7, 8),
+        (9, 12),
+        (10, 13),
+        (11, 14),
+    ]
+
+
+def standard_halves(group):
+    """Top half vs bottom half, in standings order."""
+    half = len(group) // 2
+    return [(group[i], group[i + half]) for i in range(half)]
+
+
+@pytest.mark.parametrize("seed", range(150))
+def test_every_group_uses_top_half_vs_bottom_half_when_it_can(seed):
+    """For each record group, take the teams paired inside it. Whenever the
+    standard top-vs-bottom pairing of those teams has no rematch, that is
+    the pairing used."""
+    rng = random.Random(seed)
+    records = random_stage(rng, rng.randint(6, 32), rng.randint(1, 5))
+    if not any(r.status is SwissStatus.active for r in records):
+        return
+    by_team = {r.team: r for r in records}
+    pairings = pair_next_round(records)
+
+    inside: dict[int, list] = {}
+    for a, b in pairings:
+        if b is not None and by_team[a].wins == by_team[b].wins:
+            inside.setdefault(by_team[a].wins, []).extend((a, b))
+    for teams in inside.values():
+        group = sorted(teams, key=lambda t: (by_team[t].losses, by_team[t].seed_rank))
+        standard = standard_halves(group)
+        if all(b not in by_team[a].opponents for a, b in standard):
+            used = {frozenset(p) for p in pairings if set(p) <= set(group)}
+            assert used == {frozenset(p) for p in standard}
+
+
 def test_unavoidable_rematch_uses_as_few_as_possible():
     # Only B and C are left, and they have met. A rematch is the only way to
     # keep the stage going, so it is used.
