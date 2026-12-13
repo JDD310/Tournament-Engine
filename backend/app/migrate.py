@@ -4,10 +4,12 @@ Deploys should run ``python -m app.migrate`` (from ``backend/``) before
 starting the app. It is the same as ``alembic upgrade head``.
 """
 
+from functools import lru_cache
 from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy.engine import Connection
 
 ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
@@ -27,6 +29,13 @@ def upgrade(connection: Connection | None = None, revision: str = "head") -> Non
 
 def downgrade(connection: Connection, revision: str) -> None:
     command.downgrade(alembic_config(connection), revision)
+
+
+@lru_cache
+def head_revision() -> str:
+    """The newest migration this code ships with, read from the migration
+    files (no database needed)."""
+    return ScriptDirectory.from_config(alembic_config()).get_current_head()
 
 
 if __name__ == "__main__":
