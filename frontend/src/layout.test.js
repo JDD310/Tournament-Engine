@@ -52,6 +52,17 @@ describe('mobile layout (smoke test)', () => {
     expect(declared('.standings thead th', 'white-space')).toBe('nowrap')
   })
 
+  it('keeps the Swiss standings narrow enough for a phone', () => {
+    // Opponents are a full-width line under each team rather than a fifth
+    // column, and they wrap; a bye count drops under the record. If the
+    // table still can't fit, it scrolls in its own box, not the page.
+    expect(declared('.standings td.standings-opponents', 'white-space')).toBe('normal')
+    expect(declared('.standings-opponents li', 'overflow-wrap')).toBe('anywhere')
+    expect(declared('.standings-byes', 'display')).toBe('block')
+    expect(declared('.standings-scroll', 'overflow-x')).toBe('auto')
+    expect(declared('.standings-scroll', 'max-width')).toBe('100%')
+  })
+
   it('scrolls the bracket sideways inside its own box', () => {
     expect(declared('.bracket', 'overflow-x')).toBe('auto')
     expect(declared('.bracket', 'max-width')).toBe('100%')

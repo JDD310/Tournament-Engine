@@ -220,7 +220,11 @@ describe('TournamentPage', () => {
       renderAt('/t/abc123')
 
       expect(await screen.findByRole('heading', { name: 'Swiss stage' })).toBeInTheDocument()
-      expect(screen.getByRole('table', { name: 'Standings' })).toBeInTheDocument()
+      const standings = screen.getByRole('table', { name: 'Standings' })
+      expect(within(standings).getByRole('columnheader', { name: 'Buchholz' })).toBeInTheDocument()
+      const bravo = within(standings).getByRole('rowheader', { name: /Bravo/ }).closest('tbody')
+      expect(bravo).toHaveTextContent('1-0')
+      expect(bravo).toHaveTextContent('Played: W Delta')
       expect(screen.getByRole('heading', { name: 'Round 2' })).toBeInTheDocument()
       expect(screen.getByRole('heading', { name: 'Round 1' })).toBeInTheDocument()
       expectNoEditControls()
