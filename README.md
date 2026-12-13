@@ -38,7 +38,7 @@ Organizers manage a tournament through a private admin link, so no account is ne
 
 ## Planned Project Structure
 
-```
+```text
 Tournament-Engine/
 ├── backend/          # FastAPI app, bracket + Swiss logic, tests
 ├── frontend/         # React app
@@ -61,8 +61,13 @@ Requires Python 3.12+, Node 20+, and a Postgres database (a local one or a free 
 cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-cp ../.env.example .env   # then set DATABASE_URL
-alembic upgrade head      # create or update the database schema
+cp ../.env.example .env
+```
+
+Set `DATABASE_URL` in `backend/.env`, then create or update the database schema and start the server:
+
+```
+alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
@@ -109,8 +114,12 @@ cd frontend && npm test && npm run lint
 Backend tests use in-memory SQLite by default. Set `TEST_DATABASE_URL` to run them against Postgres, which also runs the row-lock and snapshot tests that SQLite skips. Always use a separate, throwaway database: the tests drop every table when they finish. pytest refuses to start if `TEST_DATABASE_URL` can reach a database the app is configured with: `DATABASE_URL` from the environment, from `backend/.env`, the repo-root `.env` or the `.env` where pytest runs, or the default `localhost/tournament_engine`. It resolves host, port and database the way libpq does, including query parameters and `PG*` variables, and treats `localhost`, `127.0.0.1`, `::1`, `0.0.0.0` and `host.docker.internal` as the same machine. Beyond those it can't tell that two different host names (or a name and an IP address) are the same server, so don't rely on it alone. The tests also point the app's own `DATABASE_URL` at the test database. For example, with Docker:
 
 ```
-docker run -d --rm --name te-test-db -e POSTGRES_PASSWORD=te -p 5433:5432 postgres:17-alpine
-# give it a few seconds to start, then from backend/:
+docker run -d --rm --name te-test-db -e POSTGRES_PASSWORD=te -p 5433:5432 postgres:18-alpine
+```
+
+Give it a few seconds to start, then from `backend/`:
+
+```
 TEST_DATABASE_URL=postgresql://postgres:te@localhost:5433/postgres pytest --require-postgres
 docker stop te-test-db
 ```
@@ -124,7 +133,7 @@ docker stop te-test-db
 | Check | What it runs |
 |---|---|
 | Backend (SQLite) | `ruff check .` and `pytest` on Python 3.13 |
-| Backend (Postgres) | `pytest --require-postgres` against a throwaway Postgres 17 service container |
+| Backend (Postgres) | `pytest --require-postgres` against a throwaway Postgres 18 service container (production's major version) |
 | Frontend | `npm run lint`, `npm test` and `npm run build` on Node 22 |
 
 The test jobs get no secrets, so they can't reach the production database.
