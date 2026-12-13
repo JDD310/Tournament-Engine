@@ -1,9 +1,10 @@
-"""Swiss stage endpoints (TE-7).
+"""Swiss stage endpoints (TE-7, TE-8).
 
 The pairing rules are in ``app/swiss.py``. Rounds are stored as ``Match`` rows
-(see the ``Match`` docstring). Records, standings and Advanced/Eliminated are
-derived from the matches on every read, never stored, so a correction can't
-leave them out of date.
+(see the ``Match`` docstring). Records, standings (with their Buchholz
+tiebreaker) and Advanced/Eliminated are derived from the matches on every
+read, never stored, so a reported result or a correction shows up in the very
+next view and can't leave them out of date.
 """
 
 from dataclasses import dataclass
@@ -26,6 +27,7 @@ from app.schemas import (
     BracketTeam,
     MatchPublic,
     ScoreReport,
+    SwissOpponent,
     SwissPublic,
     SwissRound,
     SwissRoundRequest,
@@ -34,6 +36,7 @@ from app.schemas import (
 )
 from app.swiss import (
     Pairing,
+    SwissGame,
     SwissRecord,
     SwissResult,
     SwissStatus,
@@ -187,12 +190,21 @@ def swiss_response(state: SwissState) -> SwissPublic:
                 losses=r.losses,
                 byes=r.byes,
                 status=r.status,
+                buchholz=r.buchholz,
+                opponents=[opponent(game, teams) for game in r.games],
             )
             for r in standings(state.records)
         ],
         complete=complete,
         next_round=None if complete else len(state.rounds) + 1,
         next_round_blocked_reason=None if complete else state.blocked_reason(),
+    )
+
+
+def opponent(game: SwissGame[int], teams: dict[int, BracketTeam]) -> SwissOpponent:
+    return SwissOpponent(
+        team=None if game.opponent is None else teams[game.opponent],
+        result=None if game.won is None else "win" if game.won else "loss",
     )
 
 

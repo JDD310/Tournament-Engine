@@ -98,6 +98,12 @@ describe('ManageSwiss', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save score' }))
 
     expect(await screen.findByRole('button', { name: 'Generate round 2' })).toBeEnabled()
+    // The standings come from the report's response, with no reload.
+    const standings = screen.getByRole('table', { name: 'Standings' })
+    const charlie = within(standings).getByRole('rowheader', { name: /Charlie/ }).closest('tbody')
+    expect(charlie).toHaveTextContent('0-1')
+    expect(charlie).toHaveTextContent('L Alpha')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     const [url, init] = fetchMock.mock.calls[1]
     expect(url).toBe('/api/tournaments/abc123/swiss/matches/11/score')
     expect(init.method).toBe('PUT')

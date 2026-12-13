@@ -28,8 +28,16 @@ const standing = (t, wins = 0, losses = 0, extra = {}) => ({
   losses,
   byes: 0,
   status: 'active',
+  buchholz: 0,
+  opponents: [],
   ...extra,
 })
+
+// Entries of a standing's opponents list.
+const beat = (t) => ({ team: t, result: 'win' })
+const lostTo = (t) => ({ team: t, result: 'loss' })
+const toPlay = (t) => ({ team: t, result: null })
+const BYE = { team: null, result: 'win' }
 
 export const ROUND_ONE = {
   started: true,
@@ -47,11 +55,11 @@ export const ROUND_ONE = {
     },
   ],
   standings: [
-    standing(E, 1, 0, { byes: 1 }),
-    standing(A),
-    standing(B),
-    standing(C),
-    standing(D),
+    standing(E, 1, 0, { byes: 1, opponents: [BYE] }),
+    standing(A, 0, 0, { opponents: [toPlay(C)] }),
+    standing(B, 0, 0, { opponents: [toPlay(D)] }),
+    standing(C, 0, 0, { opponents: [toPlay(A)] }),
+    standing(D, 0, 0, { opponents: [toPlay(B)] }),
   ],
   complete: false,
   next_round: 2,
@@ -74,17 +82,18 @@ export const ROUND_ONE_PLAYED = {
     },
   ],
   standings: [
-    standing(A, 1, 0),
-    standing(B, 1, 0),
-    standing(E, 1, 0, { byes: 1 }),
-    standing(C, 0, 1),
-    standing(D, 0, 1),
+    standing(A, 1, 0, { opponents: [beat(C)] }),
+    standing(B, 1, 0, { opponents: [beat(D)] }),
+    standing(E, 1, 0, { byes: 1, opponents: [BYE] }),
+    standing(C, 0, 1, { buchholz: 1, opponents: [lostTo(A)] }),
+    standing(D, 0, 1, { buchholz: 1, opponents: [lostTo(B)] }),
   ],
   next_round_blocked_reason: null,
 }
 
 // Round 2 generated after ROUND_ONE_PLAYED: Alpha v Bravo, Echo v Charlie,
-// Delta has the bye.
+// Delta has the bye. Delta's bye win gives Bravo (who beat Delta) Buchholz 1,
+// so Bravo now ranks above Alpha on the same 1-0 record.
 export const ROUND_TWO = {
   ...ROUND_ONE_PLAYED,
   rounds: [
@@ -98,6 +107,13 @@ export const ROUND_TWO = {
         match(23, 2, 2, D, null, { is_bye: true, winner_id: D.id }),
       ],
     },
+  ],
+  standings: [
+    standing(B, 1, 0, { buchholz: 1, opponents: [beat(D), toPlay(A)] }),
+    standing(A, 1, 0, { opponents: [beat(C), toPlay(B)] }),
+    standing(E, 1, 0, { byes: 1, opponents: [BYE, toPlay(C)] }),
+    standing(D, 1, 1, { byes: 1, buchholz: 1, opponents: [lostTo(B), BYE] }),
+    standing(C, 0, 1, { buchholz: 1, opponents: [lostTo(A), toPlay(E)] }),
   ],
   next_round: 3,
   next_round_blocked_reason:
@@ -117,8 +133,8 @@ export const COMPLETE = {
     },
   ],
   standings: [
-    standing(A, 1, 0, { status: 'advanced' }),
-    standing(B, 0, 1, { status: 'eliminated' }),
+    standing(A, 1, 0, { status: 'advanced', opponents: [beat(B)] }),
+    standing(B, 0, 1, { status: 'eliminated', buchholz: 1, opponents: [lostTo(A)] }),
   ],
   complete: true,
   next_round: null,

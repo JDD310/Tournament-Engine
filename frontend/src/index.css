@@ -301,10 +301,17 @@ fieldset.swiss-thresholds {
 /* Fits name, record and status on a phone. Only the team name may wrap:
    with overflow-wrap on every cell, the table shrank the Record and Status
    columns until "Record" and "Eliminated" broke mid-word at 360px. */
+/* The standings scroll sideways inside their own box if they can't fit, as
+   the bracket does, rather than widening the page. */
+.standings-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
 .standings {
   border-collapse: collapse;
   width: 100%;
-  margin: 0 0 1.5rem;
+  margin: 0;
 }
 
 .standings th,
@@ -322,6 +329,48 @@ fieldset.swiss-thresholds {
 .standings thead th,
 .standings td {
   white-space: nowrap;
+}
+
+/* Each team is a tbody: its row, then a full-width "Played:" line. The line
+   between teams goes under the "Played:" line only. */
+.standings-team tr:first-child th,
+.standings-team tr:first-child td {
+  border-bottom: none;
+  padding-bottom: 0.1rem;
+}
+
+/* A bye count goes on its own line, so the Record column stays narrow. */
+.standings-byes {
+  display: block;
+  font-size: 0.85rem;
+}
+
+.standings td.standings-opponents {
+  white-space: normal;
+  padding-top: 0;
+  font-size: 0.85rem;
+}
+
+.standings-opponents ol {
+  display: inline;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.standings-opponents li {
+  display: inline;
+  overflow-wrap: anywhere;
+}
+
+.standings-opponents li + li::before {
+  content: ' \00b7  ';
+  color: var(--muted);
+}
+
+.standings-note {
+  margin: 0.5rem 0 1.5rem;
+  font-size: 0.9rem;
 }
 
 .swiss-status {

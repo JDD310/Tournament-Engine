@@ -1,10 +1,18 @@
-"""Swiss stage records and pairings (TE-7).
+"""Swiss stage records, standings and pairings (TE-7, TE-8).
 
-Pure functions with no database access, so the pairing rules can be unit tested
-directly. ``routers/swiss.py`` loads the matches, calls these and saves each
-new round as ``Match`` rows.
+Pure functions with no database access, so the pairing and tiebreak rules can
+be unit tested directly. ``routers/swiss.py`` loads the matches, calls these
+and saves each new round as ``Match`` rows.
 
-Rules:
+Standings (TE-8): Advanced teams first, then teams still playing, then
+eliminated teams. Within each, more wins, then fewer losses, then the higher
+Buchholz score, then the higher initial seed. Buchholz is the sum of the
+current wins of every opponent a team has a reported result against. A bye
+has no opponent, so it adds nothing to the team that gets it, but it is one
+of the wins of that team, so it does count towards its opponents' Buchholz.
+An unreported match adds nothing until its result is in.
+
+Pairing rules:
 
 * Every team plays once per round until it reaches ``wins_to_advance`` wins
   (Advanced) or ``losses_to_eliminate`` losses (Eliminated). From then on it
@@ -12,8 +20,10 @@ Rules:
 * With an odd number of teams to pair, one team gets a bye, which counts as a
   win. A bye is a match with no second team. A team left alone (everyone
   else has advanced or been eliminated) gets a bye each round until it
-  reaches the win threshold, so it always finishes Advanced. The TE-7
-  acceptance criteria don't cover this case; it is the product owner's call.
+  reaches the win threshold, so it always finishes Advanced. This was
+  decided by the product owner.
+* Pairing doesn't use Buchholz. The "standings" the rules below refer to are
+  the pairing order: record, then seed.
 * Round 1 comes from the seeds: with the teams in seed order, the top half
   plays the bottom half in order (1v5, 2v6, 3v7, 4v8 for 8 teams). With an
   odd count the lowest seed gets the bye.
@@ -59,7 +69,7 @@ Rules:
   rematch or a float.
 """
 
-from collections.abc import Hashable, Sequence
+from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Generic, TypeVar
@@ -88,6 +98,14 @@ class SwissResult(Generic[T]):
     winner: T | None  # None until the result is reported.
 
 
+@dataclass(frozen=True)
+class SwissGame(Generic[T]):
+    """One of a team's matches, from that team's side."""
+
+    opponent: T | None  # None: a bye.
+    won: bool | None  # None until the result is reported. A bye is a win.
+
+
 @dataclass
 class SwissRecord(Generic[T]):
     team: T
@@ -98,6 +116,10 @@ class SwissRecord(Generic[T]):
     # Everyone this team has been paired against, reported or not.
     opponents: set[T] = field(default_factory=set)
     status: SwissStatus = SwissStatus.active
+    # Sum of the wins of the opponents it has a reported result against.
+    buchholz: int = 0
+    # Its matches in the order given to tally() (round order), byes included.
+    games: list[SwissGame[T]] = field(default_factory=list)
 
 
 def tally(
@@ -106,11 +128,11 @@ def tally(
     wins_to_advance: int,
     losses_to_eliminate: int,
 ) -> list[SwissRecord[T]]:
-    """Every entrant's record, in seed order.
+    """Every entrant's record and Buchholz score, in seed order.
 
-    ``entrants`` must be in seed order and unique. A bye counts as a win.
-    Unreported matches count as played for rematch purposes but add no win or
-    loss.
+    ``entrants`` must be in seed order and unique; ``results`` in round order.
+    A bye counts as a win. Unreported matches count as played for rematch
+    purposes but add no win, loss or Buchholz.
     """
     records = {
         team: SwissRecord(team=team, seed_rank=rank)
@@ -121,28 +143,38 @@ def tally(
         if result.team2 is None:
             first.byes += 1
             first.wins += 1
+            first.games.append(SwissGame(None, True))
             continue
         second = records[result.team2]
         first.opponents.add(second.team)
         second.opponents.add(first.team)
         if result.winner is None:
+            first.games.append(SwissGame(second.team, None))
+            second.games.append(SwissGame(first.team, None))
             continue
-        winner, loser = (
-            (first, second)
-            if result.winner == first.team
-            else (
-                second,
-                first,
-            )
-        )
+        first_won = result.winner == first.team
+        first.games.append(SwissGame(second.team, first_won))
+        second.games.append(SwissGame(first.team, not first_won))
+        winner, loser = (first, second) if first_won else (second, first)
         winner.wins += 1
         loser.losses += 1
     for record in records.values():
+        record.buchholz = buchholz(record, records)
         if record.wins >= wins_to_advance:
             record.status = SwissStatus.advanced
         elif record.losses >= losses_to_eliminate:
             record.status = SwissStatus.eliminated
     return list(records.values())
+
+
+def buchholz(record: SwissRecord[T], records: Mapping[T, SwissRecord[T]]) -> int:
+    """The sum of the current wins of every opponent ``record`` has a reported
+    result against. Byes and unreported matches add nothing."""
+    return sum(
+        records[game.opponent].wins
+        for game in record.games
+        if game.opponent is not None and game.won is not None
+    )
 
 
 _STATUS_ORDER = {
@@ -154,13 +186,18 @@ _STATUS_ORDER = {
 
 def standings(records: Sequence[SwissRecord[T]]) -> list[SwissRecord[T]]:
     """Advanced teams first, then teams still playing, then eliminated teams;
-    within each, more wins first, then fewer losses, then seed.
-
-    Tiebreakers such as Buchholz are TE-8.
+    within each, more wins first, then fewer losses. Teams with the same
+    record are ordered by Buchholz (higher first), then by seed.
     """
     return sorted(
         records,
-        key=lambda r: (_STATUS_ORDER[r.status], -r.wins, r.losses, r.seed_rank),
+        key=lambda r: (
+            _STATUS_ORDER[r.status],
+            -r.wins,
+            r.losses,
+            -r.buchholz,
+            r.seed_rank,
+        ),
     )
 
 
