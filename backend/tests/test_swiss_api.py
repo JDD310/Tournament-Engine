@@ -23,6 +23,7 @@ from app.routers.swiss import (
     SwissState,
     round_not_finished,
     sync_completion,
+    wrong_round,
 )
 from app.routers.teams import SWISS_TEAMS_LOCKED
 from app.swiss import SwissRecord, SwissStatus
@@ -83,8 +84,14 @@ def swiss(client, tournament):
     return response.json()
 
 
-def generate(client, tournament, admin):
-    return client.post(url(tournament, "/swiss/rounds"), headers=admin)
+def generate(client, tournament, admin, round_number=None):
+    """Generate a round. By default the one the view offers (next_round), as
+    the organizer's page does."""
+    if round_number is None:
+        round_number = swiss(client, tournament)["next_round"] or 1
+    return client.post(
+        url(tournament, "/swiss/rounds"), json={"round": round_number}, headers=admin
+    )
 
 
 def report(client, tournament, admin, match_id, team1_score, team2_score):
@@ -389,6 +396,55 @@ def test_next_round_waits_for_every_result(client, tournament, admin, started):
     assert len(swiss(client, tournament)["rounds"]) == 1
 
 
+def test_page_left_open_cannot_skip_a_round(client, tournament, admin, started):
+    """Tab A shows "Generate round 2". Meanwhile tab B generates round 2 and
+    reports it. Tab A's click must not create round 3."""
+    view = play_round(client, tournament, admin, started)
+    assert view["next_round"] == 2  # What tab A is showing.
+    view = play_round(
+        client, tournament, admin, generate(client, tournament, admin, 2).json()
+    )
+
+    response = generate(client, tournament, admin, 2)
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == wrong_round(2, 3)
+    assert len(swiss(client, tournament)["rounds"]) == 2
+
+
+def test_round_number_ahead_of_the_stage_is_refused(client, tournament, admin, started):
+    response = generate(client, tournament, admin, 5)
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == wrong_round(5, 2)
+
+
+def test_starting_also_names_round_one(client, tournament, admin):
+    add_teams(client, tournament, admin, ["A", "B"])
+    assert generate(client, tournament, admin, 2).status_code == 409
+    assert swiss(client, tournament)["started"] is False
+    assert generate(client, tournament, admin, 1).status_code == 201
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (None, "Request body is required."),
+        ({}, "Round is required."),
+        ({"round": 0}, "Input should be greater than or equal to 1"),
+        ({"round": "2"}, "Input should be a valid integer"),
+    ],
+)
+def test_round_number_is_validated(client, tournament, admin, body, message):
+    add_teams(client, tournament, admin, ["A", "B"])
+    response = client.post(url(tournament, "/swiss/rounds"), json=body, headers=admin)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == message or message in str(
+        response.json()["errors"]
+    )
+
+
 def test_one_match_left_message_is_singular():
     assert round_not_finished(2, 1).startswith("Round 2 still has 1 match without")
 
@@ -542,7 +598,10 @@ def test_swiss_endpoints_refuse_single_elimination(client):
 
     assert client.get(base).json()["detail"] == NOT_SWISS
     assert client.get(base).status_code == 409
-    assert client.post(f"{base}/rounds", headers=headers).status_code == 409
+    assert (
+        client.post(f"{base}/rounds", json={"round": 1}, headers=headers).status_code
+        == 409
+    )
     response = client.put(
         f"{base}/matches/1/score",
         json={"team1_score": 2, "team2_score": 0},
@@ -585,7 +644,7 @@ def test_generating_takes_the_lock_before_reading_the_results(
     monkeypatch.setattr(tournaments_router, "lock_tournament", spy_lock)
     monkeypatch.setattr(swiss_router, "load_state", spy_load)
 
-    assert generate(client, tournament, admin).status_code == 201
+    assert generate(client, tournament, admin, 1).status_code == 201
 
     assert events[0] == "lock"
     assert "load" in events

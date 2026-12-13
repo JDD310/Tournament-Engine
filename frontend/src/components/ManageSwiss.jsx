@@ -37,7 +37,7 @@ export default function ManageSwiss({ tournamentId, adminToken, onStarted }) {
     setBusy(true)
     setMessage(null)
     try {
-      setSwiss(await generateSwissRound(tournamentId, adminToken))
+      setSwiss(await generateSwissRound(tournamentId, adminToken, swiss.next_round))
       if (starting) onStarted?.()
     } catch (err) {
       setMessage(err.message)
@@ -97,8 +97,8 @@ export default function ManageSwiss({ tournamentId, adminToken, onStarted }) {
           <p className="muted">
             Round 1 pairs the top half of the seeds against the bottom half (with 8 teams: 1 v 5,
             2 v 6, 3 v 7, 4 v 8). Later rounds pair teams with the same record, and nobody plays
-            the same team twice. With an odd number of teams, one gets a bye, which counts as a
-            win.
+            the same team twice unless no other pairing is left. With an odd number of teams, one
+            gets a bye, which counts as a win.
           </p>
         )}
         {!swiss.complete && (

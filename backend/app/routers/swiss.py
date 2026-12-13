@@ -28,6 +28,7 @@ from app.schemas import (
     ScoreReport,
     SwissPublic,
     SwissRound,
+    SwissRoundRequest,
     SwissStanding,
     TournamentFormat,
 )
@@ -57,6 +58,13 @@ ROUND_CLOSED = (
 )
 
 router = APIRouter(prefix="/api/tournaments/{tournament_id}/swiss", tags=["swiss"])
+
+
+def wrong_round(requested: int, next_round: int) -> str:
+    return (
+        f"Round {requested} can't be generated: the next round is round "
+        f"{next_round}. Reload the page to see the latest results."
+    )
 
 
 def round_not_finished(round_number: int, unreported: int) -> str:
@@ -205,14 +213,18 @@ def get_swiss(tournament_id: str, db: DbSession) -> SwissPublic:
 
 @router.post("/rounds", status_code=status.HTTP_201_CREATED, response_model=SwissPublic)
 def generate_round(
-    tournament_id: str, db: DbSession, x_admin_token: AdminToken = None
+    tournament_id: str,
+    payload: SwissRoundRequest,
+    db: DbSession,
+    x_admin_token: AdminToken = None,
 ) -> SwissPublic:
     """Generate the next Swiss round.
 
-    Round 1 pairs the seeds top half vs bottom half and locks the team list.
-    Later rounds pair teams with the same record without rematches (see
-    app/swiss.py), and can only be generated once every match of the current
-    round has a result.
+    ``round`` must be the round being generated (the view's ``next_round``),
+    so a stale page can't skip a round. Round 1 pairs the seeds top half vs
+    bottom half and locks the team list. Later rounds pair teams with the
+    same record without rematches (see app/swiss.py), and can only be
+    generated once every match of the current round has a result.
     """
     # Lock first, so no team change or score report can land between reading
     # the results and committing the round, and two generations can't both
@@ -220,6 +232,11 @@ def generate_round(
     tournament = require_admin(db, tournament_id, x_admin_token, lock=True)
     require_swiss(tournament)
     state = load_state(db, tournament)
+    next_round = len(state.rounds) + 1
+    if not state.complete and payload.round != next_round:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, wrong_round(payload.round, next_round)
+        )
     reason = state.blocked_reason()
     if reason:
         raise HTTPException(status.HTTP_409_CONFLICT, reason)
@@ -230,7 +247,7 @@ def generate_round(
     else:
         pairings = pair_first_round([team.id for team in state.teams])
         tournament.bracket_generated = True  # Locks the team list.
-    round_number = len(state.rounds) + 1
+    round_number = next_round
     for position, (team1, team2) in enumerate(pairings):
         db.add(
             Match(

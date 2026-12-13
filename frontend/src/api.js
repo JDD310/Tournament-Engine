@@ -134,10 +134,11 @@ export function getSwiss(id) {
   return request(swissPath(id))
 }
 
-// Generates the next Swiss round (round 1 locks the team list). Resolves to
-// the updated Swiss view.
-export function generateSwissRound(id, adminToken) {
-  return request(swissPath(id, '/rounds'), { method: 'POST', adminToken })
+// Generates Swiss round `round` (round 1 locks the team list). Pass the view's
+// next_round: the API refuses (409) if the stage has moved on since, so a
+// page left open can't skip a round. Resolves to the updated Swiss view.
+export function generateSwissRound(id, adminToken, round) {
+  return request(swissPath(id, '/rounds'), { method: 'POST', body: { round }, adminToken })
 }
 
 // Reports (or corrects) a Swiss match. Resolves to the updated Swiss view.

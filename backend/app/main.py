@@ -18,6 +18,7 @@ FIELD_LABELS = {
     "team2_score": "Team 2 score",
     "wins_to_advance": "Wins to advance",
     "losses_to_eliminate": "Losses to eliminate",
+    "round": "Round",
 }
 
 

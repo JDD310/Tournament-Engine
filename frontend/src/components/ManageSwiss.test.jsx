@@ -28,6 +28,7 @@ describe('ManageSwiss', () => {
     const [url, init] = fetchMock.mock.calls[1]
     expect(url).toBe('/api/tournaments/abc123/swiss/rounds')
     expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body)).toEqual({ round: 1 })
     expect(init.headers['X-Admin-Token']).toBe('secret-token')
     expect(onStarted).toHaveBeenCalledTimes(1)
   })
@@ -131,6 +132,8 @@ describe('ManageSwiss', () => {
 
     expect(await screen.findByRole('heading', { name: 'Round 2' })).toBeInTheDocument()
     expect(fetchMock.mock.calls[1][0]).toBe('/api/tournaments/abc123/swiss/rounds')
+    // The round the button offered, so a stale page can't skip one.
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ round: 2 })
     // Only starting the stage asks for confirmation, and only it locks teams.
     expect(window.confirm).not.toHaveBeenCalled()
     expect(onStarted).not.toHaveBeenCalled()
@@ -156,6 +159,25 @@ describe('ManageSwiss', () => {
     expect(await screen.findByRole('heading', { name: 'Round 2' })).toBeInTheDocument()
     const roundOne = screen.getByRole('region', { name: 'Round 1' })
     expect(within(roundOne).queryByRole('button', { name: /score/ })).not.toBeInTheDocument()
+  })
+
+  it('reloads when another tab already moved the stage on', async () => {
+    mockEveryFetch(
+      jsonResponse(200, ROUND_ONE_PLAYED),
+      jsonResponse(409, {
+        detail:
+          "Round 2 can't be generated: the next round is round 3. Reload the page to see the " +
+          'latest results.',
+      }),
+      jsonResponse(200, ROUND_TWO),
+    )
+    renderPanel()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate round 2' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('the next round is round 3')
+    expect(await screen.findByRole('heading', { name: 'Round 2' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Generate round 3' })).toBeDisabled()
   })
 
   it('has no generate button once the stage is complete', async () => {

@@ -291,6 +291,15 @@ class SwissPublic(BaseModel):
     next_round_blocked_reason: str | None
 
 
+class SwissRoundRequest(BaseModel):
+    """Body for generating a Swiss round."""
+
+    # The round the organizer's page offered to generate (``next_round``). A
+    # page left open while another tab moved the stage on would otherwise
+    # generate a later round than its button says.
+    round: StrictInt = Field(description="The round to generate", ge=1)
+
+
 class TournamentView(BaseModel):
     """Everything the public tournament page shows, read in one go."""
 
