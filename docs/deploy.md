@@ -286,7 +286,7 @@ Free-tier amounts change; check https://cloud.google.com/free and https://neon.t
 
 **Stays free with the settings above**
 
-- **Cloud Run (service and job), request-based billing:** the monthly free allowance (about 180,000 vCPU-seconds, 360,000 GiB-seconds and 2 million requests) is far more than a demo app uses. With `--min-instances=0` and `--cpu-throttling`, an idle app costs nothing. A migration job run is a few seconds of 1 vCPU.
+- **Cloud Run (service and job), request-based billing:** the monthly free allowance (about 180,000 vCPU-seconds, 360,000 GiB-seconds and 2 million requests) is far more than a demo app uses for normal page loads. With `--min-instances=0` and `--cpu-throttling`, an idle app costs nothing. A migration job run is a few seconds of 1 vCPU. Live updates change this: while any public page is open and visible, its `/live` stream is a request in progress, so an instance stays billed (one instance serves many viewers at once). At 1 vCPU, 180,000 vCPU-seconds is about 50 hours a month of that. The open page also keeps Neon awake and counts against its 5 GB monthly data transfer; see the README's [Live updates decision](../README.md#key-decisions-and-why).
 - **Artifact Registry:** 0.5 GB of storage free. The image is about 70 MB compressed, so the cleanup policy (3 newest images) keeps it well under. Pulling the image into Cloud Run in the same region is free.
 - **Secret Manager:** 6 active secret versions and 10,000 access operations free per month. Two secrets with one version each, read on instance start, is well within it.
 - **Neon free plan:** one project, 0.5 GB storage, a monthly allowance of compute hours with scale-to-zero.

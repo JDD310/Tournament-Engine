@@ -6,23 +6,39 @@ Tournament Engine is a web app for creating and running bracket tournaments. Org
 
 Final project for Modern Technologies. Every merge to `main` deploys to the live app automatically.
 
-<!--
-Screenshots (to add): save PNGs in docs/screenshots/ with these names, then
-delete this comment's first and last lines so the image links below render.
-Take them from the live app as it is now: PR #15 (TE-76) restyled every page.
+## Screenshots
 
-![Home page with the public tournament list](docs/screenshots/home.png)
-![Create a tournament](docs/screenshots/create.png)
-![Organizer page: teams and seeding](docs/screenshots/manage-teams.png)
-![Organizer page: share link and QR code](docs/screenshots/share.png)
-![Single-elimination bracket with scores](docs/screenshots/bracket.png)
-![Swiss stage standings](docs/screenshots/swiss-standings.png)
-![Public tournament page on a phone](docs/screenshots/public-phone.png)
--->
+![Home page with the hero, the two formats and an empty public tournament list](docs/screenshots/home.png)
+
+*Home page. No tournament is public yet, so the public tournament list is empty.*
+
+![Empty create form with name, game, format and visibility](docs/screenshots/create.png)
+
+*The create form at `/create`, empty, with Private selected (the default).*
+
+![Organizer page with no teams yet, the Add team form and the Generate Bracket button](docs/screenshots/manage-teams.png)
+
+*Organizer page before any team is added: the empty team list, the Add team form and the Generate Bracket button.*
+
+![Share panel of a private tournament with its public link, Copy link, Download QR code and the QR code](docs/screenshots/share.png)
+
+*Organizer page, Share panel of a private tournament: the public link, Copy link, Download QR code and the QR code, above the Details form.*
+
+![Organizer view of a four-team bracket with both semifinals reported and the final waiting for a score](docs/screenshots/bracket.png)
+
+*Organizer page of a four-team single-elimination bracket: both semifinals reported, the final between Team 4 and Team 2 still to play.*
+
+![Public page of an eight-team Swiss stage after two rounds, with standings and the Live note](docs/screenshots/swiss-standings.png)
+
+*Public page of an eight-team Swiss stage after two rounds: record, Buchholz (BH) and status for each team, its opponents with round 3 still to play, and the Live note.*
+
+![The same Swiss public page on a phone](docs/screenshots/public-phone.png)
+
+*The same public Swiss page on a phone.*
 
 ## Features
 
-The documentation was first written for submission in TE-17 (PR #14). After that, more was built and merged on December 13, 2026, before the submission deadline: the shared layout and dark theme (TE-76, PR #15), public/private tournaments with share links and QR codes (TE-12, PR #18), live updates (TE-11, PR #17), and a fix to the deploy script after a failed deploy (PR #16, see [Deploying](#deploying)). These had been moved to a post-submission sprint when TE-17 was planned; they are now part of Sprint 3.
+The documentation was first written for submission in TE-17 (PR #14). After that, more was built and merged on December 13, 2026, before the submission deadline: the shared layout and dark theme (TE-76, PR #15), public/private tournaments with share links and QR codes (TE-12, PR #18), live updates (TE-11, PR #17), and a fix to the deploy script after a failed deploy (PR #16, see [Deploying](#deploying)). TE-76, TE-12 and TE-11 had been moved to a post-submission sprint when TE-17 was planned; they are now part of Sprint 3.
 
 What works today:
 
@@ -34,7 +50,7 @@ What works today:
 - **Swiss standings** ordered by status, record, Buchholz tiebreaker (the sum of opponents' current wins) and seed, with each team's opponents listed.
 - **Public tournament page** at `/t/<id>`: read-only bracket or Swiss standings, readable on a phone, and a friendly not-found page.
 - **Public or private** (TE-12): public tournaments are listed on the home page, newest first; private ones (the default) are not, but anyone with the link can still open them. The organizer page has a share panel with the public link, a Copy link button and a QR code that can be downloaded as a PNG for printing.
-- **Live updates** (TE-11): the public page follows a Server-Sent Events stream and shows new scores within a few seconds without a refresh, reconnecting by itself if the connection drops. If live updates can't connect, the page still works and says to refresh. It was tested locally with two app processes sharing one Postgres; checking it on the live Cloud Run app is still open (TE-47).
+- **Live updates** (TE-11): the public page follows a Server-Sent Events stream and shows new scores within a few seconds without a refresh, reconnecting by itself if the connection drops. If live updates can't connect, the page still works and says to refresh. It was tested locally with two app processes sharing one Postgres. On December 13, 2026 the project owner checked it on the deployed app: a public page updated after a score report (TE-47).
 - **Shared layout** (TE-76): a dark theme, and the same header and footer on every page. The header's Browse, Formats and Join with code links go to short sections on the home page, and Organizer dashboard to a page that explains how to get back to a tournament; the searchable directory, codes and dashboard themselves are not built yet (TE-78, TE-79, TE-80).
 
 Planned but **not built** (in the post-submission Sprint 4, see [Jira](https://jdd310.atlassian.net/jira/software/projects/TE/summary)):
@@ -150,7 +166,7 @@ More detail, including the API table and data model, is in [Architecture and API
 - **Tournament logic as pure functions.** `bracket.py` and `swiss.py` never touch the database, so seeding, bye and pairing rules are unit tested directly; the routers load rows, call them and save the result.
 - **One change at a time per tournament.** Every request that changes teams or matches first takes a row lock on the tournament (`SELECT ... FOR UPDATE`). The review of PR #4 found that two seeding requests at once could leave duplicate or missing seeds; Postgres-only tests now cover these races, which is why CI also runs on Postgres.
 - **Swiss records are derived, not stored.** Records and standings are recomputed from the matches, so a score correction can't leave a stale record. Pairing is a minimum-cost perfect matching (networkx) that avoids rematches first, then mismatched records. A lone team left in the stage keeps getting byes until it advances; the project owner made that call on PR #10.
-- **Live updates that poll the database, in short streams.** Cloud Run cuts requests at 60 seconds, runs up to two instances, and Neon's pooled connection doesn't support `LISTEN/NOTIFY`, so an in-memory publisher would miss viewers on the other instance. Each SSE stream instead re-reads the public snapshot every 5 seconds, sends it only when its hash changes, and ends after about 45 seconds; the browser reconnects with `Last-Event-ID`, so nothing is resent if nothing changed. Streams hold no database connection between reads and are capped at 40 per instance (of its 80 request slots), counting requests that are still opening. Cloud Run only adds a second instance at about 60% of those 80 slots, which 40 streams don't reach, so in practice about 40 people can watch live at once; the rest get the normal page and retry. The page closes its stream while the tab is hidden. The cost: an open, visible public page keeps a Cloud Run instance billed and the Neon database awake, and every poll reads the whole snapshot whether or not it changed (about 3 KB for an 8-team bracket, 10 KB for a 32-team Swiss, 75 KB for a 256-team Swiss). That counts against Neon's free-plan allowance of 5 GB of data transfer a month (roughly 2,400 viewer-hours of an 8-team bracket, 700 of a 32-team Swiss, 90 of a 256-team Swiss), and going over it suspends the database, and so the whole app, until the next billing period. A `version` column checked first on each poll would remove most of that traffic; it isn't built (TE-11).
+- **Live updates that poll the database, in short streams.** The service's request timeout is 60 seconds (`--timeout=60s`), Cloud Run runs up to two instances, and Neon's pooled connection doesn't support `LISTEN/NOTIFY`, so an in-memory publisher would miss viewers on the other instance. Each SSE stream instead re-reads the public snapshot every 5 seconds, sends it only when its hash changes, and ends after about 45 seconds; the browser reconnects with `Last-Event-ID`, so nothing is resent if nothing changed. Streams hold no database connection between reads and are capped at 40 per instance (of its 80 request slots), counting requests that are still opening. Cloud Run only adds a second instance at about 60% of those 80 slots, which 40 streams don't reach, so in practice about 40 people can watch live at once; the rest get the normal page and retry. The page closes its stream while the tab is hidden. The cost: an open, visible public page keeps a Cloud Run instance billed and the Neon database awake, and every poll reads the whole snapshot whether or not it changed (about 3 KB for an 8-team bracket, 10 KB for a 32-team Swiss, 75 KB for a 256-team Swiss). That counts against Neon's free-plan allowance of 5 GB of data transfer a month (roughly 2,400 viewer-hours of an 8-team bracket, 700 of a 32-team Swiss, 90 of a 256-team Swiss), and going over it suspends the database, and so the whole app, until the next billing period. A `version` column checked first on each poll would remove most of that traffic; it isn't built (TE-11).
 - **Private means unlisted, and it's the default.** Visibility only decides whether a tournament appears in the home page list; the public page and `/live` work for anyone with the link, as before. Migration 0006 made every existing tournament private, so nothing was listed without its organizer choosing to (TE-12). The QR code is drawn by the app from `qrcode-generator`'s matrix, as an SVG on the page and a canvas for the PNG download, so no image service sees the link.
 - **Migrations once per deploy, not at startup.** Alembic takes no lock, so instances starting together would race; the deploy runs them as a separate Cloud Run job (TE-69, TE-14).
 - **Safe automatic deploys.** A merge to `main` deploys only after the tests pass, starts the new revision with no traffic, and moves traffic only if `/api/health/ready` confirms the database is reachable and at the app's schema version. GitHub signs in to Google Cloud with Workload Identity Federation, so no service account key exists (TE-16).
@@ -345,18 +361,18 @@ EOF
 
 The app runs on Google Cloud Run with the database on Neon. [docs/deploy.md](docs/deploy.md) is the step-by-step runbook (project setup, Artifact Registry, Secret Manager, migrations, deploy, verification and free-tier notes), and `scripts/deploy-cloud-run.sh` automates the repeat deploys. Since December 13, 2026 every merge to main deploys automatically (see [Continuous integration](#continuous-integration)).
 
-The deploy safeguards have also been proven by a real-world case: production kept serving without interruption when one automatic deploy stopped early. The TE-64 tests (a deliberately failing health check and an image that never starts) had left a `candidate` tag and a never-started revision on the service. The deploy of PR #14 then stopped while removing that tag, because gcloud waits for the whole service to be ready after changing traffic, and traffic stayed on the previous revision as designed. Rerunning the job deployed PR #14, and PR #16 made the script handle this case on its own, with a test that reproduces it. Details: [docs/deploy.md](docs/deploy.md#deploy-script).
+The script also failed safely in a case it didn't handle: one automatic deploy stopped early, and production kept serving the previous revision. The TE-64 tests (a deliberately failing health check and an image that never starts) had exercised the safeguards, and had left a `candidate` tag and a never-started revision on the service. The deploy of PR #14 then stopped while removing that tag, before any new revision was deployed, because gcloud waits for the whole service to be ready after changing traffic. The script stops at the first error, so neither the health check nor the rollback ran, and traffic stayed on the previous revision. Rerunning the job deployed PR #14, and PR #16 made the script handle this case on its own, with a test that reproduces it. Details: [docs/deploy.md](docs/deploy.md#deploy-script).
 
 ## Git Workflow
 
-- **One Jira ticket, one branch, one pull request.** Branches are named after the ticket, such as `TE-7-swiss-stage-pairings`, and cut from `main`. All 18 PRs ([list](https://github.com/JDD310/Tournament-Engine/pulls?q=is%3Apr)) were squash-merged, so `main` has one commit per ticket.
+- **One Jira ticket, one branch, one pull request.** Branches are named after the ticket, such as `TE-7-swiss-stage-pairings`, and cut from `main`. PRs #1 to #19 ([list](https://github.com/JDD310/Tournament-Engine/pulls?q=is%3Apr)) were squash-merged, so `main` has one commit per PR. That isn't quite one per ticket: TE-17 (documentation) has several PRs, and #9 (the Neon config) has no ticket.
 - **Commit messages say what and why.** The subject names the ticket and the change (`TE-16: Address review feedback - check the service with describe, before any change`), and the body gives the reason. Example: 590e15d explains that the deploy account can no longer list services, so the script checks the one service with `describe`.
-- **Code review on every feature PR.** Each PR description maps the ticket's acceptance criteria to the change and lists how it was tested. A reviewer posts inline comments tagged blocking, suggestion or question with a verdict; every comment gets a reply naming the commit that fixed it, and the reviewer checks again. For example, [PR #4](https://github.com/JDD310/Tournament-Engine/pull/4) (a blocking race condition), [PR #10](https://github.com/JDD310/Tournament-Engine/pull/10) (two blocking pairing and layout issues, four fix commits) and [PR #13](https://github.com/JDD310/Tournament-Engine/pull/13) (three review rounds). The reviews were done by Claude Code, see below. The documentation PR (#14) and the small deploy-script fix (#16) were merged without a separate review.
+- **Code review on every feature PR.** Each PR description says what changed and how it was tested, usually mapped to the ticket's acceptance criteria. A reviewer posts inline comments tagged blocking, suggestion or question with a verdict. On feature PRs, blocking comments were fixed before merge, with a reply naming the commit; some optional suggestions were left unanswered or as follow-ups. Some fixes were reviewed again (for example on PRs #4, #10 and #12), but not all: the last fixes on #13 and #17 were merged without a second review. For example, [PR #4](https://github.com/JDD310/Tournament-Engine/pull/4) (a blocking race condition), [PR #10](https://github.com/JDD310/Tournament-Engine/pull/10) (two blocking pairing and layout issues, four fix commits) and [PR #13](https://github.com/JDD310/Tournament-Engine/pull/13) (two reviews that requested changes). The reviews were done by Claude Code, see below. The documentation PR (#14) and the small deploy-script fix (#16) were merged without a separate review. The second documentation PR (#19) was reviewed but merged before its review fixes, which a follow-up PR applied.
 - **Protected `main`.** Since PR #12, `main` only accepts merges whose three CI checks pass on an up-to-date branch, for admins too. Merging is the project owner's decision, and a merge deploys to production.
 
 ## Project Management
 
-- **Jira:** [Tournament-Engine board](https://jdd310.atlassian.net/jira/software/projects/TE/summary): three epics, user stories with acceptance criteria, subtasks and sprints.
+- **Jira:** [Tournament-Engine board](https://jdd310.atlassian.net/jira/software/projects/TE/summary): four epics (the fourth, Site Layout & Design, was added on December 12), user stories with acceptance criteria, subtasks and sprints.
 - **Confluence** (space TE):
   - [Project Overview](https://jdd310.atlassian.net/wiki/spaces/TE/overview): the proposal, technology choices and alternatives
   - [Architecture and API Notes](https://jdd310.atlassian.net/wiki/spaces/TE/pages/5865474)
@@ -367,9 +383,9 @@ The deploy safeguards have also been proven by a real-world case: production kep
 
 | Sprint | Planned dates | When the work happened | Goal | Outcome |
 |---|---|---|---|---|
-| Sprint 1: MVP Core | Nov 14 – Nov 22 | Nov 22 | Single-elimination tournament end to end, first deploy to Cloud Run | Done (TE-4, 5, 6, 9, 10, 14, 69, 70) |
+| Sprint 1: MVP Core | Nov 14 – Nov 22 | Nov 22 | Single-elimination tournament end to end, first deploy to Cloud Run | Done (TE-4, 5, 6, 9, 10, 14). TE-69 and TE-70, raised in the review of PR #1, were done alongside Sprint 1 but aren't in any sprint in Jira. |
 | Sprint 2: Swiss & Production Ready | Nov 23 – Dec 6 | Dec 12 – Dec 13 | Swiss pairings and standings, tests on PRs, automatic deployment | Done (TE-7, 8, 15, 16) |
-| Sprint 3: Polish & Launch | Dec 7 – Dec 13 | Dec 13 | Live updates, sharing/QR codes, series play, final documentation | Documentation (TE-17), then the shared layout (TE-76), public/private sharing with QR codes (TE-12) and live updates (TE-11), moved back from Sprint 4 once merged. TE-11 stays open until it is checked on Cloud Run (TE-47). Series play (TE-13) not built. |
+| Sprint 3: Polish & Launch | Dec 7 – Dec 13 | Dec 13 | Live updates, sharing/QR codes, series play, final documentation | Documentation (TE-17), then the shared layout (TE-76), public/private sharing with QR codes (TE-12) and live updates (TE-11), moved back from Sprint 4 once merged. TE-11 is Done; the project owner checked live updates on the deployed app on December 13 (TE-47). Series play (TE-13) not built. |
 | Sprint 4: Post-Submission | not started | | Work not required for the submission | TE-13 and the rest of the redesign (TE-77 to TE-92), plus follow-up fixes |
 
 ## AI Assistance
@@ -388,11 +404,11 @@ Config files that can't hold comments (`package.json`, lockfiles, `.oxlintrc.jso
 
 ### How it was used
 
-The project owner created the proposal and the Jira epics and stories, with acceptance criteria, before any code was written. Then, for each ticket:
+The project owner created the proposal and the original Jira epics and stories, with acceptance criteria, before any code was written (November 14); the layout epic and its stories (TE-75 onward) were added on December 12. Then, for each ticket:
 
 1. A Claude Code **implementer** agent, in its own git worktree, read the ticket, branched from `main`, wrote the code and tests, ran them, and opened a PR mapping each acceptance criterion to the change.
 2. A separate Claude Code **reviewer** agent read the diff and the ticket, ran the tests (on Postgres when it mattered), and posted inline review comments with a verdict.
-3. The implementer fixed or answered every comment and the reviewer checked again.
+3. The implementer fixed the blocking comments and most others; the reviewer checked some of those fixes again, not all.
 4. The owner made the product and infrastructure decisions the agents raised and merged the PR.
 
 Both agents post from the owner's GitHub account (GitHub doesn't let an author approve their own PR), so the reviews appear as comments by the owner. They are AI reviews, not reviews by a second person.
@@ -405,9 +421,9 @@ Both agents post from the owner's GitHub account (GitHub doesn't let an author a
 | [PR #4](https://github.com/JDD310/Tournament-Engine/pull/4) (TE-5) | Review found a blocking race: two seeding requests at once could leave duplicate or missing seeds. The fix, a row lock before any change, became the pattern for every later write, with Postgres-only concurrency tests. |
 | [PR #10](https://github.com/JDD310/Tournament-Engine/pull/10) (TE-7) | Designed Swiss pairing as a minimum-cost perfect matching with ranked costs (rematches, record mismatch, movement between record groups), with a 488-line pairing test file. Review found that groups receiving a "floating" team weren't paired top half against bottom half, and that the standings broke words on a phone; both were fixed. It raised the lone-team question to the owner instead of guessing. |
 | [PR #12](https://github.com/JDD310/Tournament-Engine/pull/12) (TE-15) | Wrote the CI workflow (SQLite, Postgres and frontend jobs) and a guard that refuses to run tests against the app's database. Review found a bypass in the guard; the fix closed 11 bypasses found with fake hosts. |
-| [PR #13](https://github.com/JDD310/Tournament-Engine/pull/13) (TE-16) | Wrote the deploy job, the no-traffic candidate deploy with rollback, the `/api/health/ready` check and tests of the deploy script against a fake `gcloud` (16 today). Review found the deploy account also needed `run.operations.get` by reading how `gcloud` waits on operations. |
-| This documentation (TE-17) | Wrote this README, the Confluence pages and the AI-generated markers from the git history, PR reviews and Jira, and ran the Docker steps and API examples above to check them. A later docs PR updated them for PRs #15 to #18. |
-| [PR #15](https://github.com/JDD310/Tournament-Engine/pull/15) (TE-76) | Built the dark theme, shared header and footer, and new routes from the design canvas linked in the ticket. Since it couldn't look at the result, it wrote a test that computes the WCAG contrast ratio of every text and background pair, and left a 9-point checklist for a person to check by eye. The reviewer checked in a throwaway copy that the skip link and header links never drop the organizer token from the URL. |
+| [PR #13](https://github.com/JDD310/Tournament-Engine/pull/13) (TE-16) | Wrote the deploy job, the no-traffic candidate deploy with rollback, the `/api/health/ready` check and tests of the deploy script against a fake `gcloud` (18 today). Review found the deploy account also needed `run.operations.get` by reading how `gcloud` waits on operations. |
+| This documentation (TE-17) | Wrote this README, the Confluence pages and the AI-generated markers from the git history, PR reviews and Jira, and ran the Docker steps and API examples above to check them. A later docs PR (#19) updated them for PRs #15 to #18; it was merged before its review fixes, which a follow-up PR applied. |
+| [PR #15](https://github.com/JDD310/Tournament-Engine/pull/15) (TE-76) | Built the dark theme, shared header and footer, and new routes from the design canvas linked in the ticket. Since it couldn't look at the result, it wrote a test that computes the WCAG contrast ratio of the theme's main text and background pairs (a hand-written list, which missed the skip link's hover colour), and left a 9-point checklist for a person to check by eye. The reviewer checked in a throwaway copy that the skip link and header links never drop the organizer token from the URL. |
 | [PR #16](https://github.com/JDD310/Tournament-Engine/pull/16) (TE-64 follow-up) | Diagnosed the failed deploy of PR #14 from the job log (gcloud removed the tag, then failed waiting for a revision that never started), taught the fake `gcloud` to behave the same way, and showed the new test failing on the old script before fixing it. |
 | [PR #17](https://github.com/JDD310/Tournament-Engine/pull/17) (TE-11) | Designed live updates around production's limits: two instances, Neon's pooler and the 60-second timeout. Review found a blocking bug: requests that arrived together all got past the 40-stream cap (120 at once all got 200). Review also showed that Neon's 5 GB monthly transfer limit could take the whole app down. The fix counts streams that are still opening, and polls every 5 s instead of 2 s. |
 | [PR #18](https://github.com/JDD310/Tournament-Engine/pull/18) (TE-12) | Added visibility with migration 0006 and the share panel. QR codes are drawn by the app, and a test decodes them back to the exact URL with jsQR. The reviewer applied 0006 to a throwaway Postgres holding an existing tournament to check that it became private. |
@@ -415,11 +431,11 @@ Both agents post from the owner's GitHub account (GitHub doesn't let an author a
 ### Limitations and lessons learned
 
 - **Reviews also caught the reviewer's own mistakes.** On PR #13 the reviewer suggested narrowing the deploy account's role; its next review found that this removed a permission the deploy needed and corrected it before anything was deployed.
-- **Visual checks need a person.** Tests can't show layout, so the agents handed those checks to a person. The phone-width check on PR #10 used a headless browser; after the owner asked the agents not to use one, each UI PR (#15, #17, #18) instead lists exactly what to check in a browser and on a phone.
+- **Visual checks need a person.** Tests can't show layout, so the agents handed those checks to a person. The phone-width check on PR #10 used a headless browser; after the owner asked the agents not to use one, each UI PR (#15, #17, #18) instead lists exactly what to check in a browser and on a phone. On December 13, 2026 the project owner checked three of those things on the deployed app: the layout at phone width (no sideways page scroll), live updates on a public page after a score report, and scanning the QR code with a phone. All three passed.
 - **Decisions stayed with the owner.** Questions the agents couldn't settle (a Swiss team left alone, whether Buchholz should affect pairing, turning on branch protection and automatic deploys) went to the owner.
 - **Small record-keeping slips.** One commit message (8f62a41, PR #9) says `neon.ts` imports a package it doesn't.
 - **A fake can't model everything.** The deploy script's tests use a fake `gcloud`, which didn't model gcloud waiting for the whole service to be ready after a traffic change. When a real deploy hit that case (PR #14), production kept serving, and PR #16 added the case to the fake and the fix to the script.
-- **Follow-ups from review.** A few optional review suggestions are left as follow-ups: on PR #18, saving from a stale organizer tab can switch a tournament's visibility back, and the "Link copied" message may not be announced to screen readers; on PR #15, the skip link's hover colour. Checking live updates on the deployed app is tracked as TE-47.
+- **Follow-ups from review.** A few optional review suggestions are left as follow-ups: on PR #18, saving from a stale organizer tab can switch a tournament's visibility back, and the "Link copied" message may not be announced to screen readers; on PR #15, the skip link's hover colour.
 - **Same model on both sides.** The implementer and reviewer can share blind spots.
 
 The full write-up is the [AI Tool Evaluation](https://jdd310.atlassian.net/wiki/spaces/TE/pages/5799938) on Confluence.
