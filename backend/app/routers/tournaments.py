@@ -1,7 +1,7 @@
 # AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
 # in TE-4 (PR #1), TE-70 (PR #3), TE-5 (PR #4), TE-9 (PR #6), TE-10 (PR #7),
-# TE-7 (PR #10). Every commit to it is co-authored by Claude. See "AI
-# Assistance" in README.md.
+# TE-7 (PR #10), TE-12 (PR #18). Every commit to it is co-authored by Claude.
+# See "AI Assistance" in README.md.
 
 from typing import Annotated
 
@@ -15,14 +15,19 @@ from app.models import Tournament, generate_tournament_id
 from app.schemas import (
     TournamentCreate,
     TournamentCreated,
+    TournamentList,
     TournamentPublic,
     TournamentStatus,
     TournamentUpdate,
+    TournamentVisibility,
 )
 from app.security import generate_admin_token, hash_admin_token, verify_admin_token
 
 # A 48-bit ID collision is astronomically unlikely, but retrying costs nothing.
 CREATE_ATTEMPTS = 3
+# The home page's list of public tournaments shows this many, newest first.
+# Search, filters and paging are TE-78.
+PUBLIC_LIST_LIMIT = 50
 
 router = APIRouter(prefix="/api/tournaments", tags=["tournaments"])
 
@@ -59,6 +64,7 @@ def to_public(tournament: Tournament) -> TournamentPublic:
         format=tournament.format,
         created_at=tournament.created_at,
         public_path=public_path(tournament.id),
+        visibility=tournament.visibility,
         completed_at=tournament.completed_at,
         status=tournament_status(tournament),
         wins_to_advance=tournament.wins_to_advance,
@@ -126,6 +132,7 @@ def create_tournament(payload: TournamentCreate, db: DbSession) -> TournamentCre
             name=payload.name,
             game=payload.game,
             format=payload.format.value,
+            visibility=payload.visibility.value,
             admin_token_hash=hash_admin_token(token),
             wins_to_advance=payload.wins_to_advance,
             losses_to_eliminate=payload.losses_to_eliminate,
@@ -145,6 +152,22 @@ def create_tournament(payload: TournamentCreate, db: DbSession) -> TournamentCre
         admin_token=token,
         admin_path=admin_path(tournament.id, token),
     )
+
+
+@router.get("", response_model=TournamentList)
+def list_public_tournaments(db: DbSession) -> TournamentList:
+    """Public tournaments, newest first, for the home page.
+
+    Private tournaments are never listed, but anyone with a private
+    tournament's link can still open it.
+    """
+    tournaments = db.scalars(
+        select(Tournament)
+        .where(Tournament.visibility == TournamentVisibility.public.value)
+        .order_by(Tournament.created_at.desc(), Tournament.id)
+        .limit(PUBLIC_LIST_LIMIT)
+    ).all()
+    return TournamentList(tournaments=[to_public(t) for t in tournaments])
 
 
 @router.get("/{tournament_id}", response_model=TournamentPublic)
@@ -168,7 +191,8 @@ def update_tournament(
     x_admin_token: AdminToken = None,
 ) -> TournamentPublic:
     tournament = require_admin(db, tournament_id, x_admin_token)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    # mode="json" turns the visibility enum into its string for the column.
+    for field, value in payload.model_dump(mode="json", exclude_unset=True).items():
         setattr(tournament, field, value)
     db.commit()
     return to_public(tournament)

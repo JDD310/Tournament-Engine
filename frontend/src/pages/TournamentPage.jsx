@@ -1,6 +1,7 @@
 // AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-// in TE-4 (PR #1), TE-6 (PR #5), TE-10 (PR #7), TE-7 (PR #10). Every commit to
-// it is co-authored by Claude. See "AI Assistance" in README.md.
+// in TE-4 (PR #1), TE-6 (PR #5), TE-10 (PR #7), TE-7 (PR #10), TE-76 (PR #15).
+// Every commit to it is co-authored by Claude. See "AI Assistance" in
+// README.md.
 
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
@@ -11,18 +12,24 @@ import NotFoundPage from './NotFoundPage.jsx'
 
 const UNKNOWN_STATUS_LABEL = 'Unavailable'
 
+// Tabs that /t/:id/:tab accepts (TE-89 gives each its own content; until
+// then every tab shows the whole page). Any other tab is a not-found page.
+const TABS = new Set(['bracket', 'swiss', 'matches', 'info'])
+
 // Public, read-only tournament page for spectators: the details, the status,
 // and the bracket with scores, or for a Swiss tournament the standings and
 // rounds (before either starts, the teams so far).
 // It never shows edit controls; organizers manage from /t/:id/manage.
 export default function TournamentPage() {
-  const { id } = useParams()
+  const { id, tab } = useParams()
+  const unknownTab = tab !== undefined && !TABS.has(tab)
   const [view, setView] = useState(null)
   // 'not-found' for a 404; 'failed' for a network or server error.
   const [error, setError] = useState(null)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    if (unknownTab) return
     let cancelled = false
     getPublicView(id)
       .then((data) => !cancelled && setView(data))
@@ -33,9 +40,9 @@ export default function TournamentPage() {
     return () => {
       cancelled = true
     }
-  }, [id, attempt])
+  }, [id, attempt, unknownTab])
 
-  if (error === 'not-found') return <NotFoundPage />
+  if (unknownTab || error === 'not-found') return <NotFoundPage />
   if (error === 'failed') {
     return (
       <main>

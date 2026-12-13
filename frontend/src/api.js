@@ -1,7 +1,7 @@
 // AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
 // in TE-4 (PR #1), TE-5 (PR #4), TE-6 (PR #5), TE-9 (PR #6), TE-10 (PR #7),
-// TE-7 (PR #10). Every commit to it is co-authored by Claude. See "AI
-// Assistance" in README.md.
+// TE-7 (PR #10), TE-12 (PR #18). Every commit to it is co-authored by Claude.
+// See "AI Assistance" in README.md.
 
 export const FORMAT_LABELS = {
   single_elimination: 'Single elimination',
@@ -15,6 +15,16 @@ export const SWISS_STATUS_LABELS = {
   advanced: 'Advanced',
   eliminated: 'Eliminated',
 }
+
+// Who can find a tournament (TE-12). Anyone with the link can open either.
+export const VISIBILITY_OPTIONS = [
+  { value: 'private', label: 'Private', hint: 'Only people with the link or QR code can find it.' },
+  { value: 'public', label: 'Public', hint: 'Listed on the home page for anyone to find.' },
+]
+
+export const VISIBILITY_LABELS = Object.fromEntries(
+  VISIBILITY_OPTIONS.map((option) => [option.value, option.label]),
+)
 
 // The API derives status from the bracket and the final's result.
 export const STATUS_LABELS = {
@@ -53,10 +63,17 @@ async function request(path, { method = 'GET', body, adminToken } = {}) {
   return data
 }
 
-// fields: { name, game, format }, plus wins_to_advance and losses_to_eliminate
-// for a Swiss tournament (the API defaults them to 3).
+// fields: { name, game, format, visibility }, plus wins_to_advance and
+// losses_to_eliminate for a Swiss tournament (the API defaults them to 3).
+// visibility defaults to private.
 export function createTournament(fields) {
   return request('/api/tournaments', { method: 'POST', body: fields })
+}
+
+// Resolves to { tournaments }: the newest public tournaments, newest first.
+// Private tournaments are never listed.
+export function listPublicTournaments() {
+  return request('/api/tournaments')
 }
 
 // Public, read-only: resolves to { tournament, teams, bracket } from one read.

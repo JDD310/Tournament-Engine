@@ -1,15 +1,17 @@
 // AI-generated: this whole file was written by Claude Code (Claude Opus 5.5),
-// in TE-4 (PR #1), TE-70 (PR #3), TE-5 (PR #4), TE-6 (PR #5), TE-7 (PR #10).
-// Every commit to it is co-authored by Claude. See "AI Assistance" in
-// README.md.
+// in TE-4 (PR #1), TE-70 (PR #3), TE-5 (PR #4), TE-6 (PR #5), TE-7 (PR #10),
+// TE-12 (PR #18). Every commit to it is co-authored by Claude. See "AI
+// Assistance" in README.md.
 
 import { useEffect, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
 import { FORMAT_LABELS, getTournamentAsAdmin, updateTournament } from '../api.js'
 import ManageBracket from '../components/ManageBracket.jsx'
 import ManageSwiss from '../components/ManageSwiss.jsx'
+import ShareCard from '../components/ShareCard.jsx'
 import TeamManager from '../components/TeamManager.jsx'
 import TextField from '../components/TextField.jsx'
+import VisibilityField from '../components/VisibilityField.jsx'
 import { validateTournament } from '../validation.js'
 
 export default function ManageTournamentPage() {
@@ -21,7 +23,7 @@ export default function ManageTournamentPage() {
 
   const [tournament, setTournament] = useState(null)
   const [fetchError, setFetchError] = useState(null)
-  const [fields, setFields] = useState({ name: '', game: '' })
+  const [fields, setFields] = useState({ name: '', game: '', visibility: 'private' })
   const [errors, setErrors] = useState({})
   const [saveMessage, setSaveMessage] = useState(null)
   const [saving, setSaving] = useState(false)
@@ -36,7 +38,7 @@ export default function ManageTournamentPage() {
       .then((data) => {
         if (cancelled) return
         setTournament(data)
-        setFields({ name: data.name, game: data.game })
+        setFields({ name: data.name, game: data.game, visibility: data.visibility })
       })
       .catch((err) => !cancelled && setFetchError(err.message))
     return () => {
@@ -110,21 +112,20 @@ export default function ManageTournamentPage() {
         </p>
       )}
 
-      <h2>Links</h2>
+      <h2>Organizer link</h2>
       <p>
-        <strong>Organizer link (keep private)</strong>
+        <strong>Keep this private</strong>: anyone with it can manage the tournament.
         <br />
         <span className="link-value" data-testid="admin-url">
           {adminUrl}
         </span>
       </p>
-      <p>
-        <strong>Public link</strong>
-        <br />
-        <a className="link-value" href={publicUrl} data-testid="public-url">
-          {publicUrl}
-        </a>
-      </p>
+
+      <ShareCard
+        publicUrl={publicUrl}
+        tournamentName={tournament.name}
+        visibility={tournament.visibility}
+      />
 
       <h2>Details</h2>
       <form onSubmit={handleSave} noValidate>
@@ -141,6 +142,11 @@ export default function ManageTournamentPage() {
           value={fields.game}
           onChange={(value) => setFields((prev) => ({ ...prev, game: value }))}
           error={errors.game}
+        />
+        <VisibilityField
+          value={fields.visibility}
+          onChange={(value) => setFields((prev) => ({ ...prev, visibility: value }))}
+          error={errors.visibility}
         />
         {saveMessage && <p role="status">{saveMessage}</p>}
         <button type="submit" disabled={saving}>
